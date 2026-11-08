@@ -3,11 +3,12 @@ namespace ChulipVideo;
 internal static class Program
 {
     [STAThread]
-    private static void Main(string[] args)
+    private static int Main(string[] args)
     {
+        if (args.FirstOrDefault() == "--export") return Export.ExportCommand.Run(args[1..]);
         ApplicationConfiguration.Initialize();
         using var singleInstance = new Mutex(true, @"Local\ChulipVideo", out var firstInstance);
-        if (!firstInstance) { KotorinToys.Integration.ManagementEndpoint.ShowExisting("chulip-video"); return; }
+        if (!firstInstance) { KotorinToys.Integration.ManagementEndpoint.ShowExisting("chulip-video"); return 0; }
         try
         {
         string? Option(string name) { var i=Array.IndexOf(args,name); return i>=0 && i+1<args.Length ? args[i+1] : null; }
@@ -19,6 +20,7 @@ internal static class Program
         using var context = new KotorinToys.Integration.ManagedToolContext("chulip-video", window,
             args.Contains("--startup"), () => window.ManagementStopBlockReason);
         Application.Run(context);
+        return 0;
         }
         finally { singleInstance.ReleaseMutex(); }
     }

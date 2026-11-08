@@ -261,9 +261,7 @@ public sealed partial class MainForm : BrandedForm
     {
         if(current is null||media is null)throw new InvalidOperationException("先に動画を選択してください。");StopPlaying();
         var source=current;var crop=canvas.Crop;var log=events;var options=settings.Overlay with{};
-        var time=FrameTime(currentTime,source);
-        using var frame=await media.ReadFrameAsync(source,time,lifetime.Token);
-        return OverlayRenderer.Render(frame,crop,time,log,options);
+        return await new ExportService(media).RenderStillAsync(source,crop,currentTime,log,options,lifetime.Token);
     }
     private static double FrameTime(double time,MediaInfo info)=>info.FrameTime(time);
     private async Task CopyAsync(){using var image=await CurrentImageAsync();Clipboard.SetImage(image);Status($"{image.Width}×{image.Height} の画像をコピーしました。");}

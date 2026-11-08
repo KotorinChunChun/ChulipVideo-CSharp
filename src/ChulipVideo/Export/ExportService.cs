@@ -10,6 +10,13 @@ public sealed class ExportService(FfmpegService media)
 {
     public static void SavePng(Bitmap image, string path, int compression) => PngEncoder.Save(image, path, compression);
 
+    public async Task<Bitmap> RenderStillAsync(MediaInfo info, CropRect crop, double seconds, EventLog events, OverlayOptions options, CancellationToken ct)
+    {
+        double time = info.FrameTime(seconds);
+        using var frame = await media.ReadFrameAsync(info, time, ct).ConfigureAwait(false);
+        return OverlayRenderer.Render(frame, crop, time, events, options);
+    }
+
     public Task<ExportResult> ExportAsync(ExportRequest request, EventLog events, IProgress<ExportProgress>? progress, CancellationToken ct) =>
         Task.Run(() => ExportCoreAsync(request, events, progress, ct), ct);
 

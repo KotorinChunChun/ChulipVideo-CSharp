@@ -10,5 +10,6 @@ if(args.Length>=2)
     Directory.CreateDirectory(args[1]);
     ChulipVideo.Tests.SettingsTests.Run(args[1]);
     await ChulipVideo.Tests.MediaTests.RunAsync(args[0],args[1]);
+    await ChulipVideo.Tests.CliExportTests.RunAsync(args[0],args[1]);
     await ChulipVideo.Tests.ExportTests.RunAsync(args[0],args[1]);
 }
