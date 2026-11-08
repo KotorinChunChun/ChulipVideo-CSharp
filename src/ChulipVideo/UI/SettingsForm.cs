@@ -15,7 +15,7 @@ public sealed class SettingsForm : BrandedForm
 
     public SettingsForm(AppSettings settings)
     {
-        Settings = settings with { Overlay = settings.Overlay with { }, Presets = settings.Presets.Select(x => x with { }).ToList() };
+        Settings = settings with { Overlay = settings.Overlay with { }, Stability = settings.Stability with { }, Steps = settings.Steps with { }, Zoom = settings.Zoom with { }, Idle = settings.Idle with { }, Recognition = settings.Recognition with { Keywords = [.. settings.Recognition.Keywords] }, Ai = settings.Ai with { }, Narration = settings.Narration with { }, Presets = settings.Presets.Select(x => x with { }).ToList() };
         Text = WindowTitle.Create("詳細設定");
         StartPosition = FormStartPosition.CenterParent;
         MinimumSize = new Size(540, 420);
@@ -31,10 +31,14 @@ public sealed class SettingsForm : BrandedForm
         var subtitle = AddTab(tabs, "入力字幕");
         var theme = AddTab(tabs, "テーマ");
         var export = AddTab(tabs, "出力・FFmpeg");
+        var effects = AddTab(tabs, "演出");
+        var recognition = AddTab(tabs, "認識・AI");
         BuildPointer(pointer);
         BuildSubtitle(subtitle);
         BuildTheme(theme);
         BuildExport(export);
+        BuildEffects(effects);
+        BuildRecognition(recognition);
         root.Controls.Add(tabs, 0, 0);
         preview.Paint += PaintPreview;
         preview.Resize += (_, _) => preview.Invalidate();
@@ -114,11 +118,108 @@ public sealed class SettingsForm : BrandedForm
         Row(table, "PNG 圧縮レベル (0～9)", Number(Settings.PngCompression, 0, 9, x => Settings.PngCompression = (int)x));
         Row(table, "静止した場面のみ出力", Check(Settings.StableOnly, x => Settings.StableOnly = x));
         Row(table, "重複画像を省く", Check(Settings.SkipDuplicates, x => Settings.SkipDuplicates = x));
+        BuildStability(table);
         Row(table, "入力表示を映像に焼き込む", Check(Settings.BurnOverlay, x => Settings.BurnOverlay = x));
         Row(table, "入力ログ TSV を出力", Check(Settings.ExportTsv, x => Settings.ExportTsv = x));
         Row(table, "字幕 SRT を出力", Check(Settings.ExportSrt, x => Settings.ExportSrt = x));
         Row(table, "字幕 VTT を出力", Check(Settings.ExportVtt, x => Settings.ExportVtt = x));
         Note(table, "静止・重複の設定は PNG 連番出力に適用します。入力表示と字幕には動画に対応する入力ログが必要です。");
+    }
+
+    private void BuildStability(TableLayoutPanel table)
+    {
+        var s = Settings.Stability;
+        (string Label, StabilitySettings Value)[] presets = [("完全一致", StabilitySettings.Exact), ("標準", StabilitySettings.Standard), ("ゆるい", StabilitySettings.Loose)];
+        var level = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 180, AccessibleName = "静止・重複の判定" };
+        level.Items.AddRange([.. presets.Select(p => (object)p.Label), "数値で指定"]);
+        var threshold = Number(s.ChannelThreshold, 0, 255, x => s.ChannelThreshold = (int)x);
+        var ratio = Number((decimal)(s.MaxChangedRatio * 100), 0, 20, x => s.MaxChangedRatio = (double)x / 100, 2, 0.01m);
+        bool syncing = false;
+        void SelectMatching()
+        {
+            int index = Array.FindIndex(presets, p => p.Value.ChannelThreshold == s.ChannelThreshold && Math.Abs(p.Value.MaxChangedRatio - s.MaxChangedRatio) < 1e-9);
+            syncing = true; level.SelectedIndex = index >= 0 ? index : presets.Length; syncing = false;
+        }
+        level.SelectedIndexChanged += (_, _) =>
+        {
+            if (syncing || level.SelectedIndex >= presets.Length) return;
+            var preset = presets[level.SelectedIndex].Value;
+            threshold.Value = preset.ChannelThreshold; ratio.Value = (decimal)(preset.MaxChangedRatio * 100);
+        };
+        threshold.ValueChanged += (_, _) => { if (!syncing) SelectMatching(); };
+        ratio.ValueChanged += (_, _) => { if (!syncing) SelectMatching(); };
+        SelectMatching();
+        Row(table, "静止・重複の判定", level);
+        Row(table, "許す色の差 (0～255)", threshold);
+        Row(table, "許す変化の割合 (%)", ratio);
+        Note(table, "動画の圧縮で静止場面の画素がわずかに揺れても同じ画像とみなします。「完全一致」は全画素の一致だけを同じとみなします。");
+    }
+
+    private void BuildEffects(TableLayoutPanel table)
+    {
+        var o = Settings.Overlay;
+        Row(table, "ポインターの動き", Choice(o.PointerSmoothing, [("Off", "記録どおり"), ("Weak", "なめらか（直線）"), ("Strong", "なめらか（曲線・揺れを除く）")], x => o.PointerSmoothing = x));
+        Note(table, "記録の間隔が粗いときに、描くポインターの動きを補間します。クリックの前後0.1秒は記録どおりの位置に固定します。");
+        var z = Settings.Zoom;
+        Row(table, "動画にクリックのズームを付ける", Check(z.Enabled, x => z.Enabled = x));
+        Row(table, "ズーム倍率", Number((decimal)z.Scale, 1, 4, x => z.Scale = (double)x, 2, 0.1m));
+        Row(table, "クリックの何秒前から寄るか", Number((decimal)z.Lead, 0, 5, x => z.Lead = (double)x, 2, 0.1m));
+        Row(table, "最後のクリック後に保つ秒数", Number((decimal)z.Hold, 0, 10, x => z.Hold = (double)x, 2, 0.1m));
+        Row(table, "寄る時間 (秒)", Number((decimal)z.ZoomIn, 0.05m, 5, x => z.ZoomIn = (double)x, 2, 0.05m));
+        Row(table, "戻る時間 (秒)", Number((decimal)z.ZoomOut, 0.05m, 5, x => z.ZoomOut = (double)x, 2, 0.05m));
+        Row(table, "続けて寄る間隔 (秒)", Number((decimal)z.MergeGap, 0, 10, x => z.MergeGap = (double)x, 2, 0.1m));
+        Row(table, "中心の移動時間 (秒)", Number((decimal)z.Pan, 0.05m, 5, x => z.Pan = (double)x, 2, 0.05m));
+        Note(table, "MP4・GIFの書き出しで、クリックの位置へ滑らかに寄って戻ります。字幕は拡大しません。PNG連番と手順書には使いません。主画面の「演出を表示」で、写る範囲を枠で確認できます。");
+        var idle = Settings.Idle;
+        Row(table, "操作のない区間", Choice(idle.Mode, [("Off", "そのまま"), ("Cut", "カットする"), ("Speed", "早送りする")], x => idle.Mode = x));
+        Row(table, "何秒以上続いたら対象にするか", Number((decimal)idle.MinSeconds, 0.5m, 600, x => idle.MinSeconds = (double)x, 1, 0.5m));
+        Row(table, "前後に残す秒数", Number((decimal)idle.Margin, 0, 10, x => idle.Margin = (double)x, 2, 0.1m));
+        Row(table, "早送りの倍率", Number((decimal)idle.Speed, 1.5m, 64, x => idle.Speed = (double)x, 1, 0.5m));
+        Note(table, "入力も画面の変化もない区間を、MP4・GIFの書き出しでカットまたは早送りします。字幕・TSVの時刻も出力に合わせます。主画面の「演出を表示」で、対象の区間をタイムラインに斜線で表示します。");
+    }
+
+    private void BuildRecognition(TableLayoutPanel table)
+    {
+        string? unavailable = Recognition.OcrService.Unavailable();
+        Row(table, "文字認識（OCR）", new Label { AutoSize = true, Text = unavailable ?? $"利用できます（言語: {Recognition.OcrService.LanguageTag}、オフライン）" });
+        var keywords = new TextBox { Multiline = true, ScrollBars = ScrollBars.Vertical, Height = 90, Dock = DockStyle.Fill, AccessibleName = "マスク候補として探す語", Text = string.Join(Environment.NewLine, Settings.Recognition.Keywords) };
+        keywords.TextChanged += (_, _) => Settings.Recognition.Keywords = keywords.Lines.Select(l => l.Trim()).Where(l => l.Length > 0).Distinct().ToList();
+        Row(table, "マスク候補として探す語（1行に1つ）", keywords);
+        Note(table, "手順書エディターの「OCR説明」はクリックした位置の文字を読み、「『保存』をクリックします。」のような説明文にします。マスクの右クリックメニューの「マスク候補を検出（OCR）」は、メールアドレス・電話番号・郵便番号・13〜16桁の数字・上の語を探し、無効の候補として追加します。読み取りはWindows内で行い、外部へ送りません。");
+        var ai = Settings.Ai;
+        Row(table, "AIで説明文を作る（Claude）", Check(ai.Enabled, x => ai.Enabled = x));
+        var model = new TextBox { Text = ai.Model, Width = 220, AccessibleName = "AIのモデル" };
+        model.TextChanged += (_, _) => ai.Model = model.Text.Trim();
+        Row(table, "モデル", model);
+        var keyState = new Label { AutoSize = true };
+        void ShowKey() => keyState.Text = Ai.CredentialStore.Read(Ai.CredentialStore.AnthropicTarget) is not null ? "APIキー: Windows資格情報マネージャーに保存済み"
+            : string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY")) ? "APIキー: 未設定" : "APIキー: 環境変数 ANTHROPIC_API_KEY を使用";
+        var save = new Button { Text = "APIキーを保存…", AutoSize = true };
+        save.Click += (_, _) => { if (AskSecret() is string secret) { Ai.CredentialStore.Write(Ai.CredentialStore.AnthropicTarget, secret); ShowKey(); } };
+        var remove = new Button { Text = "削除", AutoSize = true };
+        remove.Click += (_, _) => { Ai.CredentialStore.Delete(Ai.CredentialStore.AnthropicTarget); ShowKey(); };
+        var keyRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Dock = DockStyle.Fill, Margin = Padding.Empty };
+        keyRow.Controls.AddRange([save, remove, keyState]);
+        ShowKey();
+        Row(table, "APIキー", keyRow);
+        Note(table, "既定では使いません。手順書エディターの「説明文」→「AIで作る」を実行するたびに、送る枚数と内容を確認します。送るのはマスク・注釈を適用した手順の画像と、操作の種類・説明文だけです。業務画面を外部へ送るため、社内規程を確認してから有効にしてください。APIキーは設定ファイルに保存しません。");
+        var narration = Settings.Narration;
+        Row(table, "MP4にナレーションを入れる", Check(narration.Enabled, x => narration.Enabled = x));
+        var voices = Audio.NarrationService.Voices();
+        (string Key, string Label)[] voiceItems = [("", "日本語の既定の音声"), .. voices.Select(v => (v.Id, $"{v.Name}（{v.Language}）"))];
+        Row(table, "音声", Choice(narration.VoiceId, voiceItems, x => narration.VoiceId = x));
+        Row(table, "話す速さ（倍）", Number((decimal)narration.Rate, 0.5m, 3, x => narration.Rate = (double)x, 1, 0.1m));
+        Note(table, Audio.NarrationService.Unavailable() ?? "保存済みの手順の説明文を、Windows標準の音声合成（オフライン）で手順の時刻に読み上げ、MP4の音声にします。前の読み上げと重なる場合は後ろへずらします。");
+    }
+
+    private string? AskSecret()
+    {
+        using var dialog = new BrandedForm { Text = WindowTitle.Create("APIキーの保存"), ClientSize = new Size(420, 110), StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false };
+        var text = new TextBox { Location = new Point(12, 14), Width = 396, UseSystemPasswordChar = true, AccessibleName = "Anthropic APIキー" };
+        var ok = new Button { Text = "保存", DialogResult = DialogResult.OK, Location = new Point(236, 62), Size = new Size(80, 30) };
+        var no = new Button { Text = "キャンセル", DialogResult = DialogResult.Cancel, Location = new Point(326, 62), Size = new Size(82, 30) };
+        dialog.Controls.AddRange([text, ok, no]); dialog.AcceptButton = ok; dialog.CancelButton = no;
+        return dialog.ShowDialog(this) == DialogResult.OK && text.Text.Trim().Length > 0 ? text.Text.Trim() : null;
     }
 
     private void BuildPointer(TableLayoutPanel table)

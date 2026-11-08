@@ -58,6 +58,8 @@ public sealed partial class MainForm
         {
             ActionButton("場所", OpenFolder, null, "選択動画のフォルダーを開く", true),
             ActionButton("TSV", OpenInputLog, null, "対応する入力履歴TSVを開く", true),
+            ActionButton("手順", OpenStepEditor, PngTone, "入力ログから手順書の手順を抽出・編集", true),
+            ActionButton("区間", OpenClipList, null, "区間とマーカーの一覧・一括書き出し（M: マーカー追加、,/.: 前後のマーカー）", true),
             ActionButton("設定", OpenSettings, null, "全般・詳細設定", true),
             ActionButton("再読込", () => RunUiAsync(() => LoadAsync(current?.Path)), DetailTone, "動画・設定・TSVを読み直す", true),
             ActionButton("保存", SaveVideo, SaveTone, "動画別設定を保存", true),
@@ -68,6 +70,10 @@ public sealed partial class MainForm
             button.MinimumSize = new Size(button.Text == "?" ? 28 : 42, 30);
             actions.Controls.Add(button);
         }
+        maskEdit.Margin = new Padding(2, 1, 2, 1);
+        busyControls.Add(maskEdit);
+        actions.Controls.Add(maskEdit);
+        actions.Controls.SetChildIndex(maskEdit, 3); // 「手順」の隣
         toolbar.Controls.Add(actions, 2, 0);
         info.Name = "mediaInfo";
         toolbar.Controls.Add(info, 3, 0);
@@ -94,7 +100,7 @@ public sealed partial class MainForm
         row.Controls.Add(play);
         row.Controls.Add(ActionButton("終了 ▶", () => Seek(rangeEnd), EndTone, "終了位置へ移動 (End)"));
         row.Controls.Add(ActionButton("末尾 ▶|", () => Seek(current?.LastFrameTime ?? 0), null, "動画の末尾 (Ctrl+End)"));
-        foreach (var check in new[] { range, loop, pingpong })
+        foreach (var check in new[] { range, loop, pingpong, showEffects })
         {
             check.Margin = new Padding(4, 5, 0, 0);
             row.Controls.Add(check);
@@ -289,8 +295,8 @@ public sealed partial class MainForm
         stable.Margin = duplicates.Margin = new Padding(2, 1, 0, 0);
         options.Controls.Add(stable, 0, 0);
         options.Controls.Add(duplicates, 0, 1);
-        tips.SetToolTip(stable, "前後フレームが完全一致する静止場面だけをPNG連番へ出力");
-        tips.SetToolTip(duplicates, "直前と同じ画像をPNG連番から除外");
+        tips.SetToolTip(stable, "前後フレームと同じ静止場面だけをPNG連番へ出力（判定の厳しさは詳細設定）");
+        tips.SetToolTip(duplicates, "直前と同じ画像をPNG連番から除外（判定の厳しさは詳細設定）");
         var compression = Grid("pngCompressionRow", 2, -1);
         compression.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 59));
         compression.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));

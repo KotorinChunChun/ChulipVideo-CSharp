@@ -65,6 +65,13 @@ StartとEndで区間を指定し、「MP4動画保存」または「GIFアニメ
 
 録画にはCapchunWindow、別ウィンドウの位置調整にはChunapToolを利用できます。
 
+## v0.2.2で追加予定の機能
+
+- 入力ログからの手順抽出、番号・枠・矢印の注釈、Markdown・HTML・Word・PDFの出力。
+- 時間帯付きマスク、圧縮ノイズを許容する静止判定、ポインターの平滑化、自動ズーム、操作のない区間のカット・早送り。
+- 複数区間・マーカーと一括書き出し、Windows標準OCRによる対象名・マスク候補の検出。
+- Claudeによる説明文（既定は無効、送信前に確認）と音声合成によるナレーション。
+
 ## 関連資料
 
 [詳しい操作・設定](docs/guide.md) / [KotorinToys連携](docs/kotorintoys-integration.md) / [開発・テスト](docs/guide.md#開発テスト) / [配布物の作成](docs/release.md)

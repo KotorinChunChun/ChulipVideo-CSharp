@@ -7,6 +7,14 @@ public sealed class Timeline : Control
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] public double Start {get;set;}
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] public double End {get;set;}
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] public double Position {get;set;}
+    /// <summary>下端に帯で示すマスクの時間帯（開始・終了の秒）。</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] public IReadOnlyList<(double Start, double End)> MaskRanges {get;set;} = [];
+    /// <summary>カット・早送りされる無操作区間（開始・終了の秒）。線の上に斜線で示す。</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] public IReadOnlyList<(double Start, double End)> IdleRanges {get;set;} = [];
+    /// <summary>マーカーの時刻。金色の縦線で示す。</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] public IReadOnlyList<double> Markers {get;set;} = [];
+    /// <summary>区間一覧の有効な区間。線の下に紫の帯で示す。</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] public IReadOnlyList<(double Start, double End)> ClipRanges {get;set;} = [];
     public event Action<double>? Seek;
     public event Action<double>? StartChanged;
     public event Action<double>? EndChanged;
@@ -22,6 +30,14 @@ public sealed class Timeline : Control
         g.DrawLine(gray,14,20,Width-14,20); g.DrawLine(selected,X(Start),20,X(End),20);
         g.FillPolygon(Brushes.ForestGreen,[new PointF(X(Start)-6,4),new PointF(X(Start)+6,4),new PointF(X(Start),15)]);
         g.FillPolygon(Brushes.IndianRed,[new PointF(X(End)-6,36),new PointF(X(End)+6,36),new PointF(X(End),25)]);
+        using(var mask=new SolidBrush(Color.FromArgb(0,160,190)))
+            foreach(var (s,t) in MaskRanges) g.FillRectangle(mask,X(s),Height-3,Math.Max(2,X(t)-X(s)),3);
+        using(var hatch=new System.Drawing.Drawing2D.HatchBrush(System.Drawing.Drawing2D.HatchStyle.WideUpwardDiagonal,Color.FromArgb(150,80,80,80),Color.Transparent))
+            foreach(var (s,t) in IdleRanges) g.FillRectangle(hatch,X(s),15,Math.Max(2,X(t)-X(s)),10);
+        using(var clip=new SolidBrush(Color.FromArgb(150,90,190)))
+            foreach(var (s,t) in ClipRanges) g.FillRectangle(clip,X(s),31,Math.Max(2,X(t)-X(s)),3);
+        using(var marker=new Pen(Color.Goldenrod,2))
+            foreach(var m in Markers) { g.DrawLine(marker,X(m),2,X(m),30); g.FillPolygon(Brushes.Goldenrod,[new PointF(X(m)-4,2),new PointF(X(m)+4,2),new PointF(X(m),7)]); }
         g.FillEllipse(Brushes.White,X(Position)-6,14,12,12);
         g.DrawEllipse(Pens.Black,X(Position)-6,14,12,12);
     }

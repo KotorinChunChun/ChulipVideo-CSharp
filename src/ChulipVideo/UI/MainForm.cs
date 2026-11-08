@@ -59,7 +59,7 @@ public sealed partial class MainForm : BrandedForm
         start.ValueChanged+=(_,_)=>{if(!syncing)SetRange((double)start.Value,rangeEnd);};end.ValueChanged+=(_,_)=>{if(!syncing)SetRange(rangeStart,(double)end.Value);};position.ValueChanged+=(_,_)=>{if(!syncing)Seek((double)position.Value);};
         foreach(var editor in new[]{start,position,end})editor.Enter+=(_,_)=>StopPlaying();
         foreach(var n in new[]{cropX,cropY,cropW,cropH})n.ValueChanged+=(_,_)=>{if(!syncing)SetCrop(new((int)cropX.Value,(int)cropY.Value,(int)cropW.Value,(int)cropH.Value));};
-        canvas.CropChanged+=(_,_)=>{SyncCrop();Redraw();};canvas.CropCommitted+=(_,_)=>RememberCrop();canvas.ViewChanged+=(_,_)=>UpdateInfo();
+        canvas.CropChanged+=(_,_)=>{SyncCrop();Redraw();SyncEffects();};canvas.CropCommitted+=(_,_)=>{RememberCrop();SyncIdle();};canvas.ViewChanged+=(_,_)=>UpdateInfo();
         outside.CheckedChanged+=(_,_)=>{canvas.AllowOutside=outside.Checked;if(!syncing)SetCrop(canvas.Crop);};
         moveLock.CheckedChanged+=(_,_)=>{canvas.MoveLocked=moveLock.Checked;cropX.Enabled=cropY.Enabled=!moveLock.Checked;};
         sizeLock.CheckedChanged+=(_,_)=>{canvas.SizeLocked=sizeLock.Checked;cropW.Enabled=cropH.Enabled=presets.Enabled=!sizeLock.Checked;};
@@ -74,7 +74,7 @@ public sealed partial class MainForm : BrandedForm
         DragEnter+=(_,e)=>e.Effect=e.Data?.GetDataPresent(DataFormats.FileDrop)==true?DragDropEffects.Copy:DragDropEffects.None;
         DragDrop+=(_,e)=>{if(e.Data?.GetData(DataFormats.FileDrop) is string[] paths && paths.Length>0&&!exporting&&!loading)RunUiAsync(()=>LoadAsync(paths[0]));};
         timer.Tick+=(_,_)=>PlaybackTick(); timer.Start();
-        ApplySettings();
+        InitializeMasks();InitializeEffects();ApplySettings();
         Shown+=(_,_)=>{if(store.Warning is not null)Status(store.Warning);var path=video??settings.LastVideoPath;if(File.Exists(path))RunUiAsync(()=>LoadAsync(path));};
     }
 
@@ -103,8 +103,8 @@ public sealed partial class MainForm : BrandedForm
             settings.LastVideoPath=Path.GetFullPath(path);
             sourcePath.Text=settings.LastVideoPath;tips.SetToolTip(sourcePath,settings.LastVideoPath);
             syncing=true;canvas.VideoSize=new(current.Width,current.Height);outside.Checked=videoSettings.AllowOutside;canvas.AllowOutside=outside.Checked;
-            canvas.Crop=videoSettings.Crop;rangeStart=videoSettings.Start;rangeEnd=videoSettings.End;currentTime=videoSettings.Position;syncing=false;
-            history.Clear();historyIndex=-1;RememberCrop();SyncTimes();SyncCrop();canvas.ResetView();RequestFrame();
+            masks=videoSettings.Masks;clips=videoSettings.Clips;markers=videoSettings.Markers;canvas.SelectedMask=-1;canvas.Crop=videoSettings.Crop;rangeStart=videoSettings.Start;rangeEnd=videoSettings.End;currentTime=videoSettings.Position;syncing=false;
+            history.Clear();historyIndex=-1;RememberCrop();SyncTimes();SyncCrop();canvas.ResetView();RequestFrame();SyncIdle();SyncClips();
             Status(warning??current.TimingWarning??$"読み込み完了 / 入力ログ {events.Count} 件");TrySaveApp();
         }
         finally {loading=false;SetBusy(false);}
@@ -127,7 +127,7 @@ public sealed partial class MainForm : BrandedForm
         bool wasSyncing=syncing;syncing=true;
         try{start.Value=(decimal)rangeStart;position.Value=(decimal)currentTime;end.Value=(decimal)rangeEnd;}
         finally{syncing=wasSyncing;}
-        timeline.Duration=current?.Duration??0;timeline.Start=rangeStart;timeline.End=rangeEnd;timeline.Position=currentTime;timeline.Invalidate();UpdateInfo();
+        timeline.Duration=current?.Duration??0;timeline.Start=rangeStart;timeline.End=rangeEnd;timeline.Position=currentTime;timeline.Invalidate();UpdateInfo();SyncMasks();SyncEffects();
     }
     private void RequestFrame(){seekVersion++;if(!rendering)RunUiAsync(RenderLoopAsync);}
     private async Task RenderLoopAsync()
@@ -149,7 +149,7 @@ public sealed partial class MainForm : BrandedForm
         finally{rendering=false;}
     }
     private void Redraw()
-    {if(rawPreview is null||current is null||closing)return;canvas.Frame=OverlayRenderer.RenderPreview(rawPreview,current,previewTime,events,settings.Overlay,canvas.Crop);}
+    {if(rawPreview is null||current is null||closing)return;canvas.Frame=FrameComposer.ComposePreview(rawPreview,current,OutputContext(canvas.Crop,previewTime));}
     private void TogglePlay()
     {
         if(current is null||exporting||loading)return;
@@ -230,11 +230,11 @@ public sealed partial class MainForm : BrandedForm
     private void SaveVideo()
     {
         if(current is null)return;
-        try{SettingsStore.SaveVideo(current,new(){Crop=canvas.Crop,Start=rangeStart,End=rangeEnd,Position=currentTime,AllowOutside=outside.Checked});TrySaveApp();Status("動画設定を保存しました: "+SettingsStore.VideoPath(current.Path));}catch(Exception ex){ShowError(ex);}
+        try{SettingsStore.SaveVideo(current,new(){Crop=canvas.Crop,Start=rangeStart,End=rangeEnd,Position=currentTime,AllowOutside=outside.Checked,Masks=MaskSnapshot().ToList(),Clips=clips.Select(c=>c with{}).ToList(),Markers=markers.Select(m=>m with{}).ToList()});TrySaveApp();Status("動画設定を保存しました: "+SettingsStore.VideoPath(current.Path));}catch(Exception ex){ShowError(ex);}
     }
     private void TrySaveApp(){try{store.Save(settings);}catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){Status("設定を保存できません: "+ex.Message);}}
     private void OpenSettings()
-    {StopPlaying();using var form=new SettingsForm(settings);if(form.ShowDialog(this)==DialogResult.OK){settings=form.Settings;ApplySettings();TrySaveApp();Redraw();}}
+    {StopPlaying();using var form=new SettingsForm(settings);if(form.ShowDialog(this)==DialogResult.OK){settings=form.Settings;ApplySettings();TrySaveApp();Redraw();SyncEffects();SyncIdle();}}
     private void ApplySettings()
     {
         bool wasSyncing=syncing;syncing=true;
@@ -257,11 +257,20 @@ public sealed partial class MainForm : BrandedForm
         try{Process.Start(new ProcessStartInfo(path){UseShellExecute=true});}
         catch(Exception ex) when(ex is System.ComponentModel.Win32Exception or InvalidOperationException){ShowError(ex);}
     }
+    private void OpenStepEditor()
+    {
+        if(current is null||media is null){Status("先に動画を選択してください。");return;}
+        StopPlaying();
+        using var form=new StepEditorForm(media,current,events,settings,rangeStart,rangeEnd,canvas.Crop,currentTime,MaskSnapshot());
+        form.ShowDialog(this);
+    }
     private async Task<Bitmap> CurrentImageAsync()
     {
         if(current is null||media is null)throw new InvalidOperationException("先に動画を選択してください。");StopPlaying();
-        var source=current;var crop=canvas.Crop;var log=events;var options=settings.Overlay with{};
-        return await new ExportService(media).RenderStillAsync(source,crop,currentTime,log,options,lifetime.Token);
+        var source=current;
+        // 読込を待つ間の編集が混ざらないよう、合成の指定は先に確定する。
+        var context=OutputContext(canvas.Crop,currentTime) with{Options=settings.Overlay with{}};
+        return await new ExportService(media).RenderStillAsync(source,context,lifetime.Token);
     }
     private static double FrameTime(double time,MediaInfo info)=>info.FrameTime(time);
     private async Task CopyAsync(){using var image=await CurrentImageAsync();Clipboard.SetImage(image);Status($"{image.Width}×{image.Height} の画像をコピーしました。");}
@@ -281,7 +290,7 @@ public sealed partial class MainForm : BrandedForm
         if(kind==ExportKind.PngSequence){using var dialog=new FolderBrowserDialog{Description="PNG連番を保存する親フォルダー",UseDescriptionForTitle=true};if(dialog.ShowDialog(this)!=DialogResult.OK)return;outputPath=Path.Combine(dialog.SelectedPath,$"{Path.GetFileNameWithoutExtension(current.Path)}_crops_{DateTime.Now:yyyyMMdd_HHmmss_fff}");}
         else{var ext=kind==ExportKind.Mp4?"mp4":"gif";using var dialog=SaveDialog($"{ext.ToUpperInvariant()}|*.{ext}",$"{Path.GetFileNameWithoutExtension(current.Path)}_clip_{DateTime.Now:HHmmss}.{ext}",null);if(dialog.ShowDialog(this)!=DialogResult.OK)return;if(File.Exists(dialog.FileName)){MessageBox.Show(this,"既存ファイルを保護するため、新しい名前を指定してください。",WindowTitle.Create("保存先"));return;}outputPath=dialog.FileName;}
         var snapshot=System.Text.Json.JsonSerializer.Deserialize<AppSettings>(System.Text.Json.JsonSerializer.Serialize(settings))!;
-        var request=new ExportRequest(current,canvas.Crop,rangeStart,rangeEnd,outputPath,kind,snapshot);
+        var request=new ExportRequest(current,canvas.Crop,rangeStart,rangeEnd,outputPath,kind,snapshot){Masks=MaskSnapshot(),Narration=NarrationLines(kind)};
         exportCancel=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);exporting=true;SetBusy(true);cancel.Enabled=true;progress.Value=0;
         exportTask=ExportAsync(request,media,events,exportCancel.Token);
     }
@@ -298,7 +307,7 @@ public sealed partial class MainForm : BrandedForm
         finally{exporting=false;exportCancel?.Dispose();exportCancel=null;if(!closing){cancel.Enabled=false;SetBusy(false);}}
     }
     private void SetBusy(bool busy){foreach(var c in busyControls)c.Enabled=!busy;speed.Enabled=range.Enabled=loop.Enabled=pingpong.Enabled=!busy;}
-    private void ShowHelp()=>MessageBox.Show(this,"動画を選択し、開始・終了とクロップを指定して保存します。\n\nSpace: 再生/停止　←/→: 0.1秒　Ctrl+←/→: 1秒\nHome/End: 区間端　Ctrl+Home/End: 動画端\nI/O: 現在位置を開始/終了に設定（文字・数値入力中を除く）\nCtrl+C: 画像コピー　Ctrl+S: PNG保存　Ctrl+Z/Y: 戻す/進む\nAlt+矢印: 1px移動　Shift+矢印: 中心固定で伸縮（Ctrl併用10px）\n左ドラッグ: 選択/移動　枠ドラッグ: サイズ変更\nShift: 比率/移動軸を固定　Ctrl: 中心固定　Alt: 10px刻み\nホイール: ズーム　中ドラッグ: パン　中ダブルクリック: リセット\n\n時刻は秒数、mm:ss、hh:mm:ss.fffで入力できます。\nクロップの「比率」はプリセットの絞り込み用です。枠の比率は固定しません。\n動画と同名のTSVがあればマウス・キー操作を表示します。\n動画別設定は上部の「保存」で保存します。Python版.settings.jsonも読み込めます。\nMP4/GIFは音声なし。「動画へ焼込み」は出力欄で変更できます。",WindowTitle.Create("使い方"));
+    private void ShowHelp()=>MessageBox.Show(this,"動画を選択し、開始・終了とクロップを指定して保存します。\n\nSpace: 再生/停止　←/→: 0.1秒　Ctrl+←/→: 1秒\nHome/End: 区間端　Ctrl+Home/End: 動画端\nI/O: 現在位置を開始/終了に設定（文字・数値入力中を除く）\nM: マーカー追加　, / .: 前後のマーカーへ\nCtrl+C: 画像コピー　Ctrl+S: PNG保存　Ctrl+Z/Y: 戻す/進む\nAlt+矢印: 1px移動　Shift+矢印: 中心固定で伸縮（Ctrl併用10px）\n左ドラッグ: 選択/移動　枠ドラッグ: サイズ変更\nShift: 比率/移動軸を固定　Ctrl: 中心固定　Alt: 10px刻み\nホイール: ズーム　中ドラッグ: パン　中ダブルクリック: リセット\n\n時刻は秒数、mm:ss、hh:mm:ss.fffで入力できます。\nクロップの「比率」はプリセットの絞り込み用です。枠の比率は固定しません。\n動画と同名のTSVがあればマウス・キー操作を表示します。\n動画別設定は上部の「保存」で保存します。Python版.settings.jsonも読み込めます。\nMP4/GIFは音声なし。「動画へ焼込み」は出力欄で変更できます。",WindowTitle.Create("使い方"));
 
     protected override bool ProcessCmdKey(ref Message msg,Keys keyData)
     {
@@ -306,6 +315,8 @@ public sealed partial class MainForm : BrandedForm
         var key=keyData&Keys.KeyCode;var ctrl=(keyData&Keys.Control)!=0;var alt=(keyData&Keys.Alt)!=0;var shift=(keyData&Keys.Shift)!=0;
         if(ctrl&&key==Keys.O){ChooseVideo();return true;}
         if(ActiveControl is TextBoxBase or NumericUpDown or ComboBox || ContainsFocusedNumeric(this))return base.ProcessCmdKey(ref msg,keyData);
+        if(maskEdit.Checked&&key==Keys.Delete&&!ctrl&&!alt&&!shift){DeleteSelectedMask();return true;}
+        if(!ctrl&&!alt&&!shift&&key==Keys.M){AddMarker();return true;}if(!ctrl&&!alt&&!shift&&key==Keys.Oemcomma){JumpMarker(-1);return true;}if(!ctrl&&!alt&&!shift&&key==Keys.OemPeriod){JumpMarker(1);return true;}
         if(!ctrl&&!alt&&!shift&&key==Keys.I){SetRange(currentTime,rangeEnd);return true;}
         if(!ctrl&&!alt&&!shift&&key==Keys.O){SetRange(rangeStart,currentTime);return true;}
         if(ctrl&&key==Keys.C){RunUiAsync(CopyAsync);return true;}if(ctrl&&key==Keys.S){RunUiAsync(SaveImageAsync);return true;}if(ctrl&&key==Keys.Z){Undo();return true;}if(ctrl&&key==Keys.Y){Redo();return true;}

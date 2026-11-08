@@ -32,6 +32,49 @@ public sealed record VideoSettings
     public double End { get; set; }
     public double Position { get; set; }
     public bool AllowOutside { get; set; }
+    public List<MaskRegion> Masks { get; set; } = [];
+    public List<ClipRegion> Clips { get; set; } = [];
+    public List<Marker> Markers { get; set; } = [];
+}
+
+/// <summary>一括書き出しの単位となる区間（R11）。Cropがnullなら書き出し時の切り出し範囲を使う。</summary>
+public sealed record ClipRegion
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Name { get; set; } = "";
+    public bool Enabled { get; set; } = true;
+    public double Start { get; set; }
+    public double End { get; set; }
+    public CropRect? Crop { get; set; }
+}
+
+/// <summary>タイムライン上の目印（R11）。</summary>
+public sealed record Marker
+{
+    public double Time { get; set; }
+    public string Label { get; set; } = "";
+}
+
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<MaskMode>))]
+public enum MaskMode { Mosaic, Blur, Fill }
+
+/// <summary>範囲と時間帯を指定して映像を隠すマスク。座標は元動画のピクセル、時間は開始を含み終了を含まない。</summary>
+public sealed record MaskRegion
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public bool Enabled { get; set; } = true;
+    public CropRect Rect { get; set; }
+    public double Start { get; set; }
+    public double End { get; set; }
+    public MaskMode Mode { get; set; } = MaskMode.Mosaic;
+    /// <summary>モザイクのブロック、ぼかしの半径（元動画のピクセル）。</summary>
+    public int Strength { get; set; } = 16;
+    /// <summary>塗りつぶしの色（#RRGGBB）。</summary>
+    public string Color { get; set; } = "#000000";
+    public string Note { get; set; } = "";
+    /// <summary>Manual、またはOCRの候補を表すSuggested（承認されるまで無効）。</summary>
+    public string Source { get; set; } = "Manual";
+    public bool IsActive(double seconds) => Enabled && seconds >= Start && seconds < End && Rect.Width > 0 && Rect.Height > 0;
 }
 
 public sealed record ResolutionPreset(string Name, int Width, int Height)
@@ -69,6 +112,81 @@ public sealed record OverlayOptions
     public string Vertical { get; set; } = "bottom";
     public int OffsetX { get; set; }
     public int OffsetY { get; set; }
+    /// <summary>描くポインターの動き: Off（記録どおり）、Weak（直線で補間）、Strong（揺れを除いて曲線で補間）。</summary>
+    public string PointerSmoothing { get; set; } = "Off";
+}
+
+/// <summary>動画書き出しの自動ズーム（R6）。秒はクリックの時刻を基準にする。</summary>
+public sealed record ZoomSettings
+{
+    public bool Enabled { get; set; }
+    public double Scale { get; set; } = 1.6;
+    /// <summary>クリックの何秒前から寄り始めるか。</summary>
+    public double Lead { get; set; } = .6;
+    /// <summary>最後のクリックの後、何秒寄ったままにするか。</summary>
+    public double Hold { get; set; } = 1.2;
+    public double ZoomIn { get; set; } = .5;
+    public double ZoomOut { get; set; } = .6;
+    /// <summary>次のクリックまでがこの秒数以内なら、寄ったまま中心だけを移す。</summary>
+    public double MergeGap { get; set; } = 1.5;
+    public double Pan { get; set; } = .6;
+}
+
+/// <summary>無操作区間のカット・早送り（R7）。Modeは Off / Cut / Speed。</summary>
+public sealed record IdleSettings
+{
+    public string Mode { get; set; } = "Off";
+    /// <summary>入力も画面の変化もない状態が、この秒数以上続いたら無操作区間とする。</summary>
+    public double MinSeconds { get; set; } = 3;
+    /// <summary>無操作区間の前後に残す秒数。</summary>
+    public double Margin { get; set; } = .5;
+    /// <summary>早送りの倍率。</summary>
+    public double Speed { get; set; } = 4;
+    [System.Text.Json.Serialization.JsonIgnore] public bool Enabled => Mode is "Cut" or "Speed";
+}
+
+/// <summary>文字認識（R9）の設定。</summary>
+public sealed record RecognitionSettings
+{
+    /// <summary>マスク候補として探す語（顧客名など）。</summary>
+    public List<string> Keywords { get; set; } = [];
+}
+
+/// <summary>AIによる説明文（R10）。既定では使わない。APIキーは設定ファイルではなくWindows資格情報マネージャーへ保存する。</summary>
+public sealed record AiSettings
+{
+    public bool Enabled { get; set; }
+    public string Model { get; set; } = "claude-opus-5-5";
+}
+
+/// <summary>MP4のナレーション（R10）。保存済みの手順の説明文を、Windows標準の音声合成で読み上げる。</summary>
+public sealed record NarrationSettings
+{
+    public bool Enabled { get; set; }
+    public string VoiceId { get; set; } = "";
+    public double Rate { get; set; } = 1;
+}
+
+/// <summary>静止判定・重複除外の許容差。0・0は完全一致。</summary>
+public sealed record StabilitySettings
+{
+    public static StabilitySettings Exact => new() { ChannelThreshold = 0, MaxChangedRatio = 0 };
+    public static StabilitySettings Standard => new();
+    public static StabilitySettings Loose => new() { ChannelThreshold = 24, MaxChangedRatio = .005 };
+    public int ChannelThreshold { get; set; } = 8;
+    public double MaxChangedRatio { get; set; } = .0005;
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsExact => ChannelThreshold == 0 && MaxChangedRatio == 0;
+}
+
+/// <summary>ステップ抽出の設定。秒は操作の時刻からの相対値。</summary>
+public sealed record StepSettings
+{
+    public double PreSeconds { get; set; } = .2;
+    public double PostSeconds { get; set; } = .5;
+    public bool IncludeWheel { get; set; }
+    public bool SaveAfter { get; set; }
+    /// <summary>trueなら手順書の画像を操作位置の周り（切り出し範囲の縦横1/2）に絞る。</summary>
+    public bool FocusImage { get; set; }
 }
 
 public sealed record AppSettings
@@ -83,6 +201,13 @@ public sealed record AppSettings
     public bool PingPong { get; set; }
     public bool StableOnly { get; set; } = true;
     public bool SkipDuplicates { get; set; } = true;
+    public StabilitySettings Stability { get; set; } = new();
+    public StepSettings Steps { get; set; } = new();
+    public ZoomSettings Zoom { get; set; } = new();
+    public IdleSettings Idle { get; set; } = new();
+    public RecognitionSettings Recognition { get; set; } = new();
+    public AiSettings Ai { get; set; } = new();
+    public NarrationSettings Narration { get; set; } = new();
     public int PngCompression { get; set; } = 3;
     public bool BurnOverlay { get; set; }
     public bool ExportTsv { get; set; } = true;
@@ -95,6 +220,11 @@ public sealed record AppSettings
 }
 
 public enum ExportKind { PngSequence, Mp4, Gif }
-public sealed record ExportRequest(MediaInfo Media, CropRect Crop, double Start, double End, string OutputPath, ExportKind Kind, AppSettings Settings);
+public sealed record ExportRequest(MediaInfo Media, CropRect Crop, double Start, double End, string OutputPath, ExportKind Kind, AppSettings Settings)
+{
+    public IReadOnlyList<MaskRegion> Masks { get; init; } = [];
+    /// <summary>MP4に入れるナレーション（元動画の時刻と読み上げる文）。空なら音声なし。</summary>
+    public IReadOnlyList<(double Time, string Text)> Narration { get; init; } = [];
+}
 public sealed record ExportProgress(int Completed, int Total, string Message);
 public sealed record ExportResult(string OutputPath, int FrameCount);

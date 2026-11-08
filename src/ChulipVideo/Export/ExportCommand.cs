@@ -83,7 +83,7 @@ internal static class ExportCommand
         int frameCount;
         if (png)
         {
-            using var image = await service.RenderStillAsync(info, crop, start, EventLog.Empty, settings.Overlay, ct).ConfigureAwait(false);
+            using var image = await service.RenderStillAsync(info, new(crop, start, EventLog.Empty, settings.Overlay), ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             ExportService.SavePng(image, output, settings.PngCompression);
             frameCount = 1;

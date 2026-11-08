@@ -25,6 +25,27 @@ public sealed class SettingsStore(string? path = null)
             settings.CropColor = ColorText.Normalize(settings.CropColor, "#FF8C00");
             settings.Overlay ??= new();
             NormalizeOverlay(settings.Overlay);
+            settings.Stability ??= new();
+            settings.Stability.ChannelThreshold = Math.Clamp(settings.Stability.ChannelThreshold, 0, 255);
+            settings.Stability.MaxChangedRatio = FiniteClamp(settings.Stability.MaxChangedRatio, 0, .2);
+            settings.Steps ??= new();
+            settings.Steps.PreSeconds = FiniteClamp(settings.Steps.PreSeconds, 0, 5);
+            settings.Steps.PostSeconds = FiniteClamp(settings.Steps.PostSeconds, 0, 5);
+            settings.Ai ??= new();
+            settings.Ai.Model = string.IsNullOrWhiteSpace(settings.Ai.Model) ? "claude-opus-5-5" : settings.Ai.Model.Trim();
+            settings.Narration ??= new();
+            settings.Narration.VoiceId ??= "";
+            settings.Narration.Rate = FiniteClamp(settings.Narration.Rate, .5, 3);
+            settings.Recognition ??= new();
+            settings.Recognition.Keywords = (settings.Recognition.Keywords ?? []).Where(k => !string.IsNullOrWhiteSpace(k)).Select(k => k.Trim()).Distinct().Take(200).ToList();
+            settings.Idle ??= new();
+            var idle = settings.Idle;
+            idle.Mode = idle.Mode is "Cut" or "Speed" ? idle.Mode : "Off";
+            idle.MinSeconds = FiniteClamp(idle.MinSeconds, .5, 600); idle.Margin = FiniteClamp(idle.Margin, 0, 10); idle.Speed = FiniteClamp(idle.Speed, 1.5, 64);
+            settings.Zoom ??= new();
+            var z = settings.Zoom;
+            z.Scale = FiniteClamp(z.Scale, 1, 4); z.Lead = FiniteClamp(z.Lead, 0, 5); z.Hold = FiniteClamp(z.Hold, 0, 10);
+            z.ZoomIn = FiniteClamp(z.ZoomIn, .05, 5); z.ZoomOut = FiniteClamp(z.ZoomOut, .05, 5); z.MergeGap = FiniteClamp(z.MergeGap, 0, 10); z.Pan = FiniteClamp(z.Pan, .05, 5);
             return settings;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or ArgumentException)
@@ -43,6 +64,7 @@ public sealed class SettingsStore(string? path = null)
         o.OffsetX=Math.Clamp(o.OffsetX,-8192,8192);o.OffsetY=Math.Clamp(o.OffsetY,-8192,8192);
         o.TextOffsetY=Math.Clamp(o.TextOffsetY,-100,100);o.PaddingY=Math.Clamp(o.PaddingY,0,100);
         o.PointerShape??="cursor";o.ClickShape??="circle";
+        o.PointerSmoothing=o.PointerSmoothing is "Weak" or "Strong" ? o.PointerSmoothing : "Off";
         o.FontFamily??="Yu Gothic UI";o.Horizontal??="center";o.Vertical??="bottom";
         // 設定画面と同じ#RRGGBBだけを受け付ける。手編集等の不正値は既定色へ戻す。
         o.PointerColor=ColorText.Normalize(o.PointerColor,"#202020");o.PointerFill=ColorText.Normalize(o.PointerFill,"",true);
@@ -87,6 +109,9 @@ public sealed class SettingsStore(string? path = null)
             settings.Start = FiniteClamp(settings.Start,0,media.LastFrameTime);
             settings.End = FiniteClamp(settings.End,Math.Min(media.Duration,settings.Start+1/media.Fps),media.Duration);
             settings.Position = FiniteClamp(settings.Position,0,media.LastFrameTime);
+            settings.Masks = NormalizeMasks(settings.Masks,media);
+            settings.Clips = NormalizeClips(settings.Clips,media);
+            settings.Markers = NormalizeMarkers(settings.Markers,media);
             return settings;
         }
         catch(Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or InvalidOperationException or KeyNotFoundException or FormatException or OverflowException)
@@ -96,14 +121,48 @@ public sealed class SettingsStore(string? path = null)
         }
     }
 
+    public static List<MaskRegion> NormalizeMasks(IEnumerable<MaskRegion?>? masks, MediaInfo media)
+    {
+        var result = new List<MaskRegion>();
+        foreach (var mask in masks ?? [])
+        {
+            if (mask is null) continue;
+            mask.Id = string.IsNullOrWhiteSpace(mask.Id) ? Guid.NewGuid().ToString("N") : mask.Id;
+            // マスクは映像を隠すためのものなので、動画の外へははみ出させない。
+            mask.Rect = mask.Rect.Clamp(media.Width,media.Height,false);
+            mask.Start = FiniteClamp(mask.Start,0,media.Duration);
+            mask.End = FiniteClamp(mask.End,mask.Start,media.Duration);
+            if (mask.End <= mask.Start) mask.End = Math.Min(media.Duration, mask.Start + 1 / media.Fps);
+            if (!Enum.IsDefined(mask.Mode)) mask.Mode = MaskMode.Mosaic;
+            mask.Strength = Math.Clamp(mask.Strength,2,256);
+            mask.Color = ColorText.Normalize(mask.Color,"#000000");
+            mask.Note ??= ""; mask.Source = mask.Source is "Suggested" ? "Suggested" : "Manual";
+            result.Add(mask);
+        }
+        return result;
+    }
+
+    public static List<ClipRegion> NormalizeClips(IEnumerable<ClipRegion?>? clips, MediaInfo media)
+    {
+        var result = new List<ClipRegion>();
+        foreach (var clip in clips ?? [])
+        {
+            if (clip is null) continue;
+            clip.Id = string.IsNullOrWhiteSpace(clip.Id) ? Guid.NewGuid().ToString("N") : clip.Id;
+            clip.Name = string.IsNullOrWhiteSpace(clip.Name) ? $"区間{result.Count + 1}" : clip.Name.Trim();
+            clip.Start = FiniteClamp(clip.Start,0,media.LastFrameTime);
+            clip.End = FiniteClamp(clip.End,Math.Min(media.Duration,clip.Start+1/media.Fps),media.Duration);
+            clip.Crop = clip.Crop is CropRect crop && crop.Width > 0 && crop.Height > 0 ? crop.Clamp(media.Width,media.Height,true) : null;
+            result.Add(clip);
+        }
+        return result;
+    }
+
+    public static List<Marker> NormalizeMarkers(IEnumerable<Marker?>? markers, MediaInfo media) =>
+        (markers ?? []).Where(m => m is not null).Select(m => m! with { Time = media.FrameTime(FiniteClamp(m!.Time,0,media.LastFrameTime)), Label = m.Label ?? "" })
+            .OrderBy(m => m.Time).ToList();
+
     private static double FiniteClamp(double x,double min,double max) => Math.Clamp(double.IsFinite(x)?x:min,min,Math.Max(min,max));
     public static void SaveVideo(MediaInfo info, VideoSettings settings) => WriteAtomic(VideoPath(info.Path),settings);
-    private static void WriteAtomic<T>(string path,T value)
-    {
-        var full = System.IO.Path.GetFullPath(path);
-        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(full)!);
-        var temp = full + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try { File.WriteAllText(temp,JsonSerializer.Serialize(value,Json)); File.Move(temp,full,true); }
-        finally { if(File.Exists(temp)) File.Delete(temp); }
-    }
+    private static void WriteAtomic<T>(string path,T value) => AtomicFile.WriteAllText(path,JsonSerializer.Serialize(value,Json));
 }
