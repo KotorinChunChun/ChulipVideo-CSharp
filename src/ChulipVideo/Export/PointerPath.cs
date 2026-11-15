@@ -4,7 +4,7 @@ namespace ChulipVideo.Export;
 /// 入力ログの座標から、描くポインターの位置を時刻で求める（R8）。
 /// Offは直前の行の座標、Weakは前後の行の直線補間、Strongは小さな揺れを除いてセントリペタルCatmull-Rom曲線で補間する。
 /// 押下・解放の前後<see cref="PinWindow"/>秒は記録どおりの座標に固定し、クリック位置をずらさない。
-/// CapchunWindowは範囲外のカーソルを(-1,-1)で記録するため、その前後は補間しない。
+/// CapchunScreenは範囲外のカーソルを(-1,-1)で記録するため、その前後は補間しない。
 /// </summary>
 public sealed class PointerPath
 {

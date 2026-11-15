@@ -81,7 +81,7 @@ public static class InputActions
         actions.Add(new(kind, time, endTime, point, null, label, modifiers));
     }
 
-    // CapchunWindowは修飾なしの文字・数字を1文字、テンキーと記号を次の名前で記録する（InputBuffer.GetKeyName）。
+    // CapchunScreenは修飾なしの文字・数字を1文字、テンキーと記号を次の名前で記録する（InputBuffer.GetKeyName）。
     private static readonly HashSet<string> TextKeys =
     [
         "Space", "Semicolon", "Plus", "Comma", "Minus", "Period", "Slash", "Backtick", "LeftBracket", "Backslash", "RightBracket", "Quote", "Oem8", "Oem102",

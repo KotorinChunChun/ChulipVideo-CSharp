@@ -44,7 +44,7 @@ internal static class FoundationTests
         Check(actions[6].Time == 8.0 && actions[6].EndTime == 8.5, "連続するホイールを結合");
         Check(actions[7].Label == "Enter", "単独の特殊キー");
         Check(InputActions.Extract(log, 1, 3).Select(a => a.Kind).SequenceEqual([InputActionKind.RightClick, InputActionKind.Drag]), "区間で絞り込む");
-        // CapchunWindowの記号・テンキーの名前と、入力中のBSは1件の文字入力にまとめる。
+        // CapchunScreenの記号・テンキーの名前と、入力中のBSは1件の文字入力にまとめる。
         var typed = InputActions.Extract(new EventLog([
             new(0, 0, 1, 1, "None", "Slash"), new(.1, 1, 1, 1, "None", "None"), new(.2, 2, 1, 1, "None", "Num1"), new(.3, 3, 1, 1, "None", "None"),
             new(.4, 4, 1, 1, "None", "BS"), new(.5, 5, 1, 1, "None", "None"), new(.6, 6, 1, 1, "None", "Shift,Semicolon"), new(.7, 7, 1, 1, "None", "None"),
