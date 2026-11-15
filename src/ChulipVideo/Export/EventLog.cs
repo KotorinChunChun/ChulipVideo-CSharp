@@ -221,11 +221,18 @@ public sealed class EventLog
                 cues[^1] = (cues[^1].Start, right, content);
             else cues.Add((left, right, content));
         }
+        return FormatSubtitles(cues.Select(cue => (
+            time?.Invoke(cue.Start) ?? cue.Start - start,
+            time?.Invoke(cue.End) ?? cue.End - start, cue.Text)), webVtt);
+    }
+
+    internal static string FormatSubtitles(IEnumerable<(double Start, double End, string Text)> cues, bool webVtt)
+    {
         var output = new StringBuilder(webVtt ? "WEBVTT\n\n" : "");
         int index = 0;
         foreach (var cue in cues)
         {
-            double from = time?.Invoke(cue.Start) ?? cue.Start - start, to = time?.Invoke(cue.End) ?? cue.End - start;
+            double from = cue.Start, to = cue.End;
             if (to - from < .001) continue;
             if (!webVtt) output.Append(++index).Append('\n');
             output.Append(Timestamp(from, webVtt)).Append(" --> ").Append(Timestamp(to, webVtt)).Append('\n');

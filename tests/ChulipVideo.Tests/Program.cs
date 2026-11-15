@@ -20,6 +20,7 @@ if(args.Length>=2)
     ChulipVideo.Tests.SettingsTests.Run(args[1]);
     await ChulipVideo.Tests.MediaTests.RunAsync(args[0],args[1]);
     await ChulipVideo.Tests.CliExportTests.RunAsync(args[0],args[1]);
+    await ChulipVideo.Tests.TranscriptionTests.RunAsync(args[0],args[1]);
     await ChulipVideo.Tests.ExportTests.RunAsync(args[0],args[1]);
     await ChulipVideo.Tests.FoundationTests.RunMediaAsync(args[0],args[1]);
     await ChulipVideo.Tests.StepTests.RunMediaAsync(args[0],args[1]);

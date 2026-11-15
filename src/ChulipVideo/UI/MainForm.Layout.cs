@@ -319,9 +319,10 @@ public sealed partial class MainForm
         busyControls.AddRange([overlay, still, video]);
         contents.Controls.Add(sections, 0, 0);
 
-        var progressRow = Grid("exportProgress", 3, -1);
+        var progressRow = Grid("exportProgress", 4, -1);
         progressRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 160));
         progressRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 90));
+        progressRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 126));
         progressRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         progress.Dock = DockStyle.Fill;
         progress.Margin = new Padding(3, 5, 5, 4);
@@ -330,11 +331,12 @@ public sealed partial class MainForm
         cancel.AutoSizeMode = AutoSizeMode.GrowAndShrink;
         cancel.Margin = new Padding(1, 1, 3, 1);
         progressRow.Controls.Add(cancel, 1, 0);
+        progressRow.Controls.Add(ActionButton("音声から字幕…", BeginTranscription, DetailTone, "動画の音声を認識してSRTまたはVTTを保存", busy: true), 2, 0);
         progressRow.Controls.Add(new Label
         {
             Text = "開始を含み終了を含まない / 動画・GIFは音声なし", Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, Margin = new Padding(5, 0, 0, 0)
-        }, 2, 0);
+        }, 3, 0);
         contents.Controls.Add(progressRow, 0, 1);
         group.Controls.Add(contents);
         return group;
