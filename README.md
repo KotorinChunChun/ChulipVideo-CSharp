@@ -97,3 +97,13 @@ cd C:\develop\KotorinToys\tools\ChulipVideo
 ## KotorinToys管理連携（2026-10-15追加）
 
 本体の一覧からの開発版起動・既存画面表示・状態確認・正常停止に対応しています。単体ZIPの配布と本体の正式導入・更新カタログは別管理です。[管理連携と検証用起動](docs/kotorintoys-integration.md)を参照してください。
+
+## 使用言語とライブラリ
+
+- 使用言語はC#です。
+- .NET 10、Windows Forms。Claudeとの連携にはAnthropic SDK、動画処理には外部プログラムのFFmpegを使います。
+- 依存定義と資料 [プロジェクトの依存定義](src/ChulipVideo/ChulipVideo.csproj)・[導入ガイド](docs/install.md)
+
+## ライセンス
+
+本アプリの独自コードと文書には[MITライセンス](LICENSE)が適用されます。第三者のコンポーネントや素材には、それぞれのライセンスが適用されます。
