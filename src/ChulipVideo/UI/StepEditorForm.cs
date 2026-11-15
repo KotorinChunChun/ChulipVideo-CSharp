@@ -7,7 +7,7 @@ using EventLog = ChulipVideo.Export.EventLog;
 namespace ChulipVideo.UI;
 
 /// <summary>入力ログから抽出したステップを確認・修正し、動画ごとの手順ファイルへ保存する画面。</summary>
-public sealed class StepEditorForm : BrandedForm
+public sealed partial class StepEditorForm : BrandedForm
 {
     private const int CacheLimit = 40;
     private readonly FfmpegService media;
@@ -81,7 +81,7 @@ public sealed class StepEditorForm : BrandedForm
             Tool("再検出", Redetect, "入力ログから手順を作り直す"), Tool("追加", AddAtCurrent, "主画面の現在位置に手順を追加"),
             Tool("削除", DeleteSelected, "選択した手順を削除 (Delete)"), Tool("結合", MergeSelected, "選択した手順を1つにまとめる"),
             Tool("↑", () => MoveSelected(-1), "上へ移動"), Tool("↓", () => MoveSelected(1), "下へ移動"),
-            DescribeMenu(), Tool("書き出し…", ExportDocument, "Markdown・HTML・Word・PDFの手順書を書き出す"),
+            DescribeMenu(), ExportMenu(),
             Tool("保存", () => Save(), "手順ファイルへ保存 (Ctrl+S)"), cancel
         ]);
         root.Controls.Add(toolbar, 0, 0);

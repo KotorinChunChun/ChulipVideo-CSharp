@@ -7,6 +7,10 @@ namespace ChulipVideo.Audio;
 
 public sealed class SubtitleTranscription(TranscriptionClient client, FfmpegService media)
 {
+    public Task<IReadOnlyList<(double Start, double End, string Text)>> RecognizeVideoAsync(
+        string video, Uri origin, string model, CancellationToken ct) =>
+        client.RecognizeAsync(origin, model, token => ExtractAsync(Path.GetFullPath(video), token), ct);
+
     public async Task<int> WriteAsync(string video, string output, Uri origin, string model, CancellationToken ct)
     {
         video = Path.GetFullPath(video);
@@ -17,7 +21,7 @@ public sealed class SubtitleTranscription(TranscriptionClient client, FfmpegServ
         if (!Directory.Exists(Path.GetDirectoryName(output))) throw new DirectoryNotFoundException("保存先フォルダーがありません。");
         if (File.Exists(output) || Directory.Exists(output)) throw new IOException("字幕の保存先は既に存在します。");
 
-        var cues = await client.RecognizeAsync(origin, model, token => ExtractAsync(video, token), ct);
+        var cues = await RecognizeVideoAsync(video, origin, model, ct);
         var usable = cues.Where(cue => Math.Round(cue.End * 1000) - Math.Round(cue.Start * 1000) >= 1 && cue.End - cue.Start >= .001)
             .Select(cue => (cue.Start, cue.End, cue.Text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;"))).ToArray();
         if (usable.Length == 0) throw new IOException("時刻付きの発話を認識できませんでした。字幕は作成していません。");

@@ -7,6 +7,7 @@ internal static class Program
     {
         if (args.FirstOrDefault() == "--export") return Export.ExportCommand.Run(args[1..]);
         if (args.FirstOrDefault() == "--transcribe") return Audio.SubtitleTranscription.Run(args[1..]);
+        if (args.FirstOrDefault() == "--video-manual") return Steps.VideoManualCommand.Run(args[1..]);
         ApplicationConfiguration.Initialize();
         using var singleInstance = new Mutex(true, @"Local\ChulipVideo", out var firstInstance);
         if (!firstInstance) { KotorinToys.Integration.ManagementEndpoint.ShowExisting("chulip-video"); return 0; }
