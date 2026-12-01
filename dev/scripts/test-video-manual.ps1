@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $project = Join-Path $root 'src/ChulipVideo/ChulipVideo.csproj'
 $version = [string]([xml](Get-Content -LiteralPath $project -Raw)).Project.PropertyGroup.Version
-if ($version -notmatch '^\d+\.\d+\.\d+$') { throw '製品版を取得できません。' }
+if ($version -notmatch '^\d+\.\d+\.\d+(?:\.[1-9]\d*)?$') { throw '製品版を取得できません。' }
 if (!$Ffmpeg) { $Ffmpeg = Join-Path $root '.local/ffmpeg.exe' }
 $Ffmpeg = (Resolve-Path -LiteralPath $Ffmpeg).Path
 $out = Join-Path $root ("dev/history/v$version/logs/video-manual-" + [guid]::NewGuid().ToString('N'))

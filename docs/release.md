@@ -6,7 +6,7 @@ Windows 11 x64向けの自己完結型ZIPを作ります。.NET Desktop Runtime 
 
 ## 配布前の準備
 
-1. `src/ChulipVideo/ChulipVideo.csproj`と`tool.json`の版をそろえます。
+1. `src/ChulipVideo/ChulipVideo.csproj`の`Version`と`tool.json`の版をそろえます。`AssemblyVersion`と`FileVersion`は`Version`から生成します。
 2. `dev/history/vX.Y.Z/`の要求・実装報告・検証結果を更新します。実デスクトップでの確認と自動テストの結果を区別して記録します。
 3. .NET 10 SDKとPowerShell 7を使用し、変更に対応するビルド・テストを完了します。
 
@@ -14,6 +14,30 @@ Windows 11 x64向けの自己完結型ZIPを作ります。.NET Desktop Runtime 
 cd C:\develop\KotorinToys\tools\ChulipVideo
 ./dev/scripts/build.ps1
 ./dev/scripts/test.ps1 -Ffmpeg 'C:\任意の場所\ffmpeg.exe'
+```
+
+## 同じ系列の訂正版
+
+軽微な不具合や配布物の訂正は、元の`vX.Y.Z`ブランチで修正します。3成分版の初回訂正は`vX.Y.Z.1`、既存の4成分版は現在の第4成分を1つ増やします。公開前の作り直しは同じ番号で続け、一度公開した番号は再利用しません。今後の版にも修正が入るようmainへ反映します。[共通の訂正公開手順](https://github.com/KotorinChunChun/KotorinToys/blob/main/docs/development/corrected-releases.md)
+
+公開時は次の順で進めます。
+
+1. 元の版・タグ・採用ソースと、通常版／開発版の区分を確認します。旧Release本文と区分を版別記録へ控えます。
+2. 旧Releaseを先に取り下げ、Gitタグを保持します。親の`config/withdrawn-releases.json`へ記録し、公開索引で旧版が候補から消えたことを確認します。
+3. 訂正版の実行ファイル、製品定義、タグ、配布名、台帳に同じ4成分版を使います。本文を訂正後の仕様と配布情報に整え、通常版／開発版の区分を引き継いで公開します。親の標準Inno公開では整えたMarkdownを`-CorrectionNotes`で渡します。
+4. 公開索引を更新し、GitHubとKotorinToysで訂正版が選ばれることを確認します。
+
+最初の4成分Inno版を公開する前に、4成分対応のKotorinToys本体を3成分版の更新経路で利用者へ届けます。インストーラー本文には、親の共通テンプレートにあるMicrosoft Edgeのダウンロード手順へのリンクを含めます。
+
+ChulipVideoの正式導入は標準Inno形式で、製品IDは`KotorinToys.ChulipVideo`を引き継ぎます。親のテンプレートがこのIDをAppIdへ、製品版の全成分をAppVersionへ渡します。現在の配布区分は未署名開発版です。訂正を理由に署名要件や配布形式を切り替えません。実配布時には完成したsetupの署名状態・SHA-256・導入登録のDisplayVersionを確認します。
+
+3成分版の実ファイル情報は末尾0付きの4成分として格納されます。タイトルと管理IPCは3成分で返し、訂正版の第4成分が正なら4成分で返します。設定は従来の`%LOCALAPPDATA%\KotorinToys\ChulipVideo\settings.json`を使い、動画別の設定と手順も既存の保存先を引き継ぎます。実配布前には隔離した初回導入・旧版からの更新・正常終了後の設定と手順の保持を確認します。
+
+次のCLI試験は版別logs内のコピーで3成分版、初回訂正、2桁の第4成分をビルドし、実ファイル・非表示の管理IPC・設定と手順の保持を確認します。`-Package`を付けると3成分版と初回訂正の自己完結型ZIPも作り、版・製品ID・全ファイルのSHA-256・公開原稿の参照先を検査します。試験では隔離コピーの.NET実行用パックにMicrosoft公式の最新修正版を指定します。これはテスト用の版で、現行の版番号や正式導入へ適用する操作は含みません。
+
+```powershell
+cd C:\develop\KotorinToys\tools\ChulipVideo
+./dev/scripts/test-corrected-releases.ps1 -HostRoot C:\develop\KotorinToys -Package
 ```
 
 ## ZIPの生成

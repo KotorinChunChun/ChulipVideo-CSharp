@@ -8,7 +8,7 @@ $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $projectPath = Join-Path $root 'src/ChulipVideo/ChulipVideo.csproj'
 [xml]$project = Get-Content -LiteralPath $projectPath -Raw
 $version = [string]$project.Project.PropertyGroup.Version
-if ($version -notmatch '^\d+\.\d+\.\d+$') { throw '製品版をcsprojから取得できません。' }
+if ($version -notmatch '^\d+\.\d+\.\d+(?:\.[1-9]\d*)?$') { throw '製品版をcsprojから取得できません。' }
 if ($RepositoryUrl) {
     $RepositoryUrl = $RepositoryUrl.TrimEnd('/') -replace '\.git$', ''
     if ($RepositoryUrl -notmatch '^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') {
@@ -57,7 +57,7 @@ function Assert-File([string]$Directory, [string]$Relative) {
 try {
     Write-Host "配布作業フォルダー: $run"
     & $dotnet.Source publish $projectPath -c Release -r win-x64 --self-contained true `
-        -p:PublishSingleFile=false --artifacts-path (Join-Path $run 'build') -o $publish --nologo `
+        -p:PublishSingleFile=false --disable-build-servers -p:UseSharedCompilation=false --artifacts-path (Join-Path $run 'build') -o $publish --nologo `
         2>&1 | Tee-Object -FilePath (Join-Path $run 'publish.log') | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "自己完結型の発行に失敗しました (終了コード $LASTEXITCODE)。" }
 
@@ -72,7 +72,8 @@ try {
         throw '.NET Desktop Runtimeが同梱されていません。'
     }
     $actualVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $publish 'ChulipVideo.dll')).FileVersion
-    if ($actualVersion -ne "$version.0") { throw "発行されたDLLの版が一致しません: $actualVersion" }
+    $fileVersion = if (([version]$version).Revision -lt 0) { "$version.0" } else { $version }
+    if ($actualVersion -ne $fileVersion) { throw "発行されたDLLの版が一致しません: $actualVersion" }
 
     # 発行物の依存関係表にある実行用資産・その言語資産と起動ファイルだけを許可する。
     # ビルド出力に文書・設定・動画等が紛れた場合は自動採用せず、検査を失敗させる。
