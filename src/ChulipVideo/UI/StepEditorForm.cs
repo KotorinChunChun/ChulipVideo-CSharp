@@ -31,6 +31,7 @@ public sealed partial class StepEditorForm : BrandedForm
     private CancellationTokenSource? operation;
     private bool syncing, busy, released;
     private int imageVersion;
+    private StepExportOptions? lastExport;
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public StepDocument Document { get; private set; }
@@ -169,6 +170,7 @@ public sealed partial class StepEditorForm : BrandedForm
             var detected = await StepDetector.DetectAsync(media, info, events, rangeStart, rangeEnd, crop, settings, progress, token);
             if (IsDisposed) return;
             Document = detected;
+            lastExport = null;
             MarkDirty();
             RefreshList(0);
             Status(Document.Steps.Count == 0 ? "区間内に手順となる操作がありませんでした。" : $"{Document.Steps.Count} 件の手順を抽出しました（未保存）。");
@@ -449,7 +451,11 @@ public sealed partial class StepEditorForm : BrandedForm
 
     private StepExportForm CreateExportForm(bool pdfAvailable)
     {
-        var dialog = new StepExportForm(Path.GetFileNameWithoutExtension(info.Path) + " の手順", Path.GetDirectoryName(info.Path) ?? "", settings.Steps.FocusImage, pdfAvailable);
+        string title = lastExport?.Title ?? Path.GetFileNameWithoutExtension(info.Path) + " の手順";
+        string folder = lastExport is not null && Directory.Exists(lastExport.ParentDirectory)
+            ? lastExport.ParentDirectory : Path.GetDirectoryName(info.Path) ?? "";
+        var dialog = new StepExportForm(title, folder, settings.Steps.FocusImage, pdfAvailable);
+        if (lastExport is not null) dialog.RestoreFormats(lastExport.Formats);
         var step = Single() is { Enabled: true } selected ? selected : Document.Steps.First(s => s.Enabled);
         int number = NumberOf(step);
         dialog.ConfigurePreview(number, token => media.ReadFrameAsync(info, step.FrameTime, token),
@@ -457,20 +463,34 @@ public sealed partial class StepEditorForm : BrandedForm
         return dialog;
     }
 
+    private async Task<StepExportResult> WriteDocumentAsync(StepExportOptions options, bool focus, IProgress<string>? progress, CancellationToken token)
+    {
+        var outputSettings = settings with { Steps = settings.Steps with { FocusImage = focus } };
+        var result = await StepDocumentWriter.ExportAsync(media, info, events, Document, outputSettings, masks, options, progress, token);
+        // 途中で中断した場合やPDFが欠けた場合は、前回成功時の指定を維持する。
+        if (!IsDisposed && result.PdfWarning is null)
+        {
+            lastExport = options with { ParentDirectory = Path.GetDirectoryName(result.Directory)!, FolderName = null };
+            settings.Steps.FocusImage = focus;
+        }
+        return result;
+    }
+
     private void ExportDocument()
     {
         if (!Document.Steps.Any(s => s.Enabled)) { Status("手順書に含める手順がありません。"); return; }
-        string title, folder; StepDocumentFormat formats;
+        StepExportOptions options;
+        bool focus;
         using (var dialog = CreateExportForm(EdgePdf.FindEdge() is not null))
         {
             if (dialog.ShowDialog(this) != DialogResult.OK) return;
-            title = dialog.TitleText; folder = dialog.Folder; formats = dialog.Formats;
-            settings.Steps.FocusImage = dialog.FocusImage;
+            options = new(dialog.TitleText, dialog.Formats, dialog.Folder);
+            focus = dialog.FocusImage;
         }
         _ = RunAsync("手順書を書き出しています…", async token =>
         {
             var progress = new Progress<string>(Status);
-            var result = await StepDocumentWriter.ExportAsync(media, info, events, Document, settings, masks, new(title, formats, folder), progress, token);
+            var result = await WriteDocumentAsync(options, focus, progress, token);
             if (IsDisposed) return;
             Status("手順書を書き出しました: " + result.Directory);
             string message = "手順書を書き出しました。\n" + result.Directory + (result.PdfWarning is null ? "" : "\n\n" + result.PdfWarning) + "\n\nフォルダーを開きますか。";

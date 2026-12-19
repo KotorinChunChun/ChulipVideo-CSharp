@@ -74,6 +74,14 @@ public sealed class StepExportForm : BrandedForm
 
     private static Label Caption(string text) => new() { Text = text, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 6, 6, 6) };
 
+    internal void RestoreFormats(StepDocumentFormat formats)
+    {
+        markdown.Checked = formats.HasFlag(StepDocumentFormat.Markdown);
+        html.Checked = formats.HasFlag(StepDocumentFormat.Html);
+        word.Checked = formats.HasFlag(StepDocumentFormat.Word);
+        pdf.Checked = pdf.Enabled && formats.HasFlag(StepDocumentFormat.Pdf);
+    }
+
     internal void ConfigurePreview(int number, Func<CancellationToken, Task<Bitmap>> read, Func<Bitmap, bool, Bitmap> compose)
     {
         ClientSize = new Size(560, 520);

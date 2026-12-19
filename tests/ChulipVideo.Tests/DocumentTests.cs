@@ -184,6 +184,14 @@ internal static class DocumentTests
         Check(form.Document.Steps[1].Annotations.Count == 2 && form.Document.Steps[0].Annotations.Count == 0 && form.Dirty, "選んだ手順だけ注釈を自動配置");
         using var export = new StepExportForm("題名", directory, false, pdfAvailable: false);
         Check(export.Formats == (StepDocumentFormat.Markdown | StepDocumentFormat.Html | StepDocumentFormat.Word), "既定の形式（Edgeがなければ PDF を選べない）");
+        var restore = typeof(StepExportForm).GetMethod("RestoreFormats", Hidden)!;
+        restore.Invoke(export, [StepDocumentFormat.Pdf | StepDocumentFormat.Word]);
+        Check(export.Formats == StepDocumentFormat.Word, "利用できないPDFを再選択しない");
+        restore.Invoke(export, [StepDocumentFormat.Pdf]);
+        Check(export.Formats == StepDocumentFormat.None, "PDFだけが利用不可でも別形式を勝手に加えない");
+        using var available = new StepExportForm("題名", directory, false, pdfAvailable: true);
+        restore.Invoke(available, [StepDocumentFormat.Pdf]);
+        Check(available.Formats == StepDocumentFormat.Pdf, "PDFのみの選択を復元");
     }
 
     private static T Field<T>(object form, string name) => (T)form.GetType().GetField(name, Hidden)!.GetValue(form)!;
@@ -237,12 +245,62 @@ internal static class DocumentTests
                 typeof(StepEditorForm).GetMethod("RefreshList", Hidden)!.Invoke(form, [1]);
                 using var fallback = ExportDialog(form);
                 Check(Field<GroupBox>(fallback, "sample").Text == "手順 1", "除外手順の選択時は先頭を表示");
+                Reexport(form, service, info, settings);
             }
             catch (Exception ex) { failure = ex; }
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start(); thread.Join();
         if (failure is not null) throw new Exception("出力プレビューの検証に失敗しました。", failure);
+    }
+
+    private static void Reexport(StepEditorForm form, FfmpegService service, MediaInfo info, AppSettings settings)
+    {
+        StepExportResult Write(StepExportOptions options, bool focus, CancellationToken token = default)
+        {
+            var task = (Task<StepExportResult>)typeof(StepEditorForm).GetMethod("WriteDocumentAsync", Hidden)!
+                .Invoke(form, [options, focus, null, token])!;
+            var timer = Stopwatch.StartNew();
+            while (!task.IsCompleted)
+            {
+                if (timer.Elapsed > TimeSpan.FromMinutes(2)) throw new TimeoutException("再出力が完了しませんでした。");
+                Application.DoEvents(); Thread.Sleep(10);
+            }
+            return task.GetAwaiter().GetResult();
+        }
+
+        string home = Path.GetDirectoryName(info.Path)!;
+        string folder = Directory.CreateDirectory(Path.Combine(home, "再出力")).FullName;
+        var first = Write(new("操作の説明", StepDocumentFormat.Html, folder, "初回"), true);
+        using (var cancel = ExportDialog(form))
+        {
+            Check(cancel.TitleText == "操作の説明" && cancel.Folder == folder && cancel.Formats == StepDocumentFormat.Html && cancel.FocusImage,
+                "前回成功した題名・保存先・形式・画像範囲を再表示");
+            Field<TextBox>(cancel, "title").Text = "破棄";
+            Field<CheckBox>(cancel, "markdown").Checked = true;
+            cancel.DialogResult = DialogResult.Cancel;
+        }
+        var other = new StepExportOptions("失敗時", StepDocumentFormat.Word, folder, "初回");
+        try { Write(other, false); throw new Exception("既存の出力先に書き込んだ"); }
+        catch (IOException) { }
+        try { Write(other with { FolderName = "中断" }, false, new CancellationToken(true)); throw new Exception("中断できなかった"); }
+        catch (OperationCanceledException) { }
+        using var next = ExportDialog(form);
+        Check(next.TitleText == "操作の説明" && next.Folder == folder && next.Formats == StepDocumentFormat.Html && next.FocusImage,
+            "キャンセル・失敗・中断後も前回の指定を保持");
+        var second = Write(new(next.TitleText, next.Formats, next.Folder), next.FocusImage);
+        Check(first.Directory != second.Directory && File.Exists(first.Files.Single()) && File.Exists(second.Files.Single()),
+            "再出力で前回の文書を上書きしない");
+        Directory.Move(folder, folder + "_移動後");
+        using var missing = ExportDialog(form);
+        Check(missing.Folder == home && missing.TitleText == next.TitleText && missing.Formats == next.Formats, "保存先の消失時はフォルダーのみ戻す");
+
+        var another = info with { Path = Path.Combine(home, "別の動画.mkv") };
+        using var separate = new StepEditorForm(service, another, EventLog.Empty, settings, 0, info.Duration, form.Document.Crop, 0);
+        separate.Document.Steps.Add(new StepItem());
+        using var initial = ExportDialog(separate);
+        Check(initial.TitleText == "別の動画 の手順" && initial.Folder == home && initial.Formats.HasFlag(StepDocumentFormat.Markdown)
+            && initial.FocusImage, "別動画には題名・保存先・形式を引き継がず既存の画像設定だけ共有");
     }
 
     public static async Task RunMediaAsync(string ffmpeg, string outputDirectory)
