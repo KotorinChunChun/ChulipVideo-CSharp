@@ -186,6 +186,65 @@ internal static class DocumentTests
         Check(export.Formats == (StepDocumentFormat.Markdown | StepDocumentFormat.Html | StepDocumentFormat.Word), "既定の形式（Edgeがなければ PDF を選べない）");
     }
 
+    private static T Field<T>(object form, string name) => (T)form.GetType().GetField(name, Hidden)!.GetValue(form)!;
+
+    private static StepExportForm ExportDialog(StepEditorForm form, bool pdfAvailable = false) =>
+        (StepExportForm)typeof(StepEditorForm).GetMethod("CreateExportForm", Hidden)!.Invoke(form, [pdfAvailable])!;
+
+    private static void Preview(FfmpegService service, MediaInfo info, StepDocument document, MaskRegion mask, string full, string focused)
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var settings = new AppSettings();
+                using var form = new StepEditorForm(service, info, EventLog.Empty, settings, 0, info.Duration, document.Crop, 0, [mask]);
+                typeof(Control).GetMethod("CreateControl", Hidden, null, [typeof(bool)], null)!.Invoke(form, [true]);
+                form.Document.Steps.AddRange(document.Steps);
+                // エディター側はキャッシュ済みにして、書き出し画面だけで動画を読む。
+                var cache = Field<Dictionary<double, Bitmap>>(form, "cache");
+                foreach (var step in document.Steps) cache[step.FrameTime] = new Bitmap(1, 1);
+                typeof(StepEditorForm).GetMethod("RefreshList", Hidden)!.Invoke(form, [2]);
+                using var dialog = ExportDialog(form);
+                Check(Field<GroupBox>(dialog, "sample").Text == "手順 2", "選択した手順の出力番号");
+                typeof(Control).GetMethod("CreateControl", Hidden, null, [typeof(bool)], null)!.Invoke(dialog, [true]);
+                typeof(Form).GetMethod("OnShown", Hidden)!.Invoke(dialog, [EventArgs.Empty]);
+                var picture = Field<PictureBox>(dialog, "preview");
+                var timer = Stopwatch.StartNew();
+                while (picture.Image is null && timer.Elapsed < TimeSpan.FromSeconds(45))
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(10);
+                }
+                Check(picture.Image is not null && picture.Width > 100 && picture.Height > 80, "プレビューを表示");
+                void Compare(string path)
+                {
+                    using var expected = new Bitmap(path);
+                    var actual = (Bitmap)picture.Image!;
+                    Check(actual.Size == expected.Size, "プレビューの画像寸法");
+                    for (int y = 0; y < actual.Height; y++)
+                        for (int x = 0; x < actual.Width; x++)
+                            if (actual.GetPixel(x, y).ToArgb() != expected.GetPixel(x, y).ToArgb())
+                                throw new Exception($"出力とプレビューの差異 ({x}, {y})");
+                }
+                Compare(full);
+                Field<CheckBox>(dialog, "focus").Checked = true;
+                Compare(focused);
+                Check(!settings.Steps.FocusImage, "確認中は設定を変更しない");
+                Field<CheckBox>(dialog, "focus").Checked = false;
+                Compare(full);
+                typeof(StepEditorForm).GetMethod("RefreshList", Hidden)!.Invoke(form, [1]);
+                using var fallback = ExportDialog(form);
+                Check(Field<GroupBox>(fallback, "sample").Text == "手順 1", "除外手順の選択時は先頭を表示");
+            }
+            catch (Exception ex) { failure = ex; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start(); thread.Join();
+        if (failure is not null) throw new Exception("出力プレビューの検証に失敗しました。", failure);
+    }
+
     public static async Task RunMediaAsync(string ffmpeg, string outputDirectory)
     {
         string directory = Path.Combine(outputDirectory, "手順書検証 " + Guid.NewGuid().ToString("N"));
@@ -211,6 +270,10 @@ internal static class DocumentTests
             ]
         };
         document.Steps[0].Annotations = StepDetector.DefaultAnnotations(document.Steps[0], info);
+        var edgeStep = document.Steps[2];
+        edgeStep.X = 319; edgeStep.Y = 1;
+        edgeStep.Annotations.Add(new Annotation { Kind = AnnotationKind.Badge, X = 292, Y = 55 });
+        edgeStep.Annotations.Add(new Annotation { Kind = AnnotationKind.Text, X = 135, Y = 65, Text = "範囲の境界をまたぐ長い注釈の表示を確認" });
         var mask = new MaskRegion { Rect = new(200, 20, 60, 30), Start = 0, End = info.Duration, Mode = MaskMode.Fill, Color = "#00FF00" };
         var settings = new AppSettings();
         bool edge = EdgePdf.FindEdge() is not null;
@@ -241,8 +304,9 @@ internal static class DocumentTests
         }
         else Check(!File.Exists(pdf) && result.PdfWarning is not null, "PDFを作れないときは理由を返す: " + result.PdfWarning);
         Check(Directory.GetDirectories(directory, ".chulip-export-*").Length == 0 && !Directory.Exists(Path.Combine(result.Directory, ".edge-profile")), "作業用フォルダーとEdgeの一時プロファイルを残さない");
-        var focused = await StepDocumentWriter.ExportAsync(service, info, EventLog.Empty, document, settings with { Steps = new StepSettings { FocusImage = true } }, [],
+        var focused = await StepDocumentWriter.ExportAsync(service, info, EventLog.Empty, document, settings with { Steps = new StepSettings { FocusImage = true } }, [mask],
             new("", StepDocumentFormat.Markdown, Path.Combine(directory, "素材")));
+        Preview(service, info, document, mask, images[1], Path.Combine(focused.Directory, "images", "step_002.png"));
         using (var image = new Bitmap(Directory.GetFiles(Path.Combine(focused.Directory, "images"))[0]))
             Check(image.Width == 160 && image.Height == 90, "注目範囲の画像は縦横1/2");
         Check(File.ReadAllText(Path.Combine(focused.Directory, "手順書.md")).StartsWith("# 手順の録画 の手順", StringComparison.Ordinal), "題名が空なら動画名から作る");

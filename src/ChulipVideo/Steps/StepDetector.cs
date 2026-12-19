@@ -96,8 +96,14 @@ public static class StepDetector
     public static async Task<Bitmap> RenderStepAsync(FfmpegService service, MediaInfo media, EventLog events, StepItem step, int number, CropRect crop,
         AppSettings settings, IReadOnlyList<MaskRegion> masks, CancellationToken ct = default)
     {
-        var area = settings.Steps.FocusImage ? FocusArea(step, crop) : crop;
         using Bitmap frame = await service.ReadFrameAsync(media, step.FrameTime, ct).ConfigureAwait(false);
+        return ComposeStep(frame, events, step, number, crop, settings, masks, settings.Steps.FocusImage);
+    }
+
+    internal static Bitmap ComposeStep(Bitmap frame, EventLog events, StepItem step, int number, CropRect crop,
+        AppSettings settings, IReadOnlyList<MaskRegion> masks, bool focus)
+    {
+        var area = focus ? FocusArea(step, crop) : crop;
         return FrameComposer.Compose(frame, new(area, step.FrameTime, events, settings.Overlay)
             { DrawOverlay = false, Masks = masks, Annotations = step.Annotations, StepNumber = number });
     }

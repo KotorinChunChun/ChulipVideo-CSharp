@@ -13,6 +13,11 @@ public sealed class StepExportForm : BrandedForm
     private readonly CheckBox word = new() { Text = "Word (.docx)", AutoSize = true, Checked = true };
     private readonly CheckBox pdf = new() { Text = "PDF (.pdf)", AutoSize = true };
     private readonly CheckBox focus = new() { Text = "画像を操作位置の周りに絞る（切り出し範囲の縦横1/2）", AutoSize = true };
+    private readonly GroupBox sample = new() { Dock = DockStyle.Fill, Visible = false };
+    private readonly PictureBox preview = new() { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, AccessibleName = "手順書に載る画像" };
+    private readonly Label previewStatus = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Text = "画像を読み込んでいます…" };
+    private readonly CancellationTokenSource lifetime = new();
+    private Bitmap? source;
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] public string TitleText => title.Text.Trim();
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] public string Folder => folder.Text.Trim();
@@ -33,10 +38,10 @@ public sealed class StepExportForm : BrandedForm
         title.Text = defaultTitle; folder.Text = defaultFolder; focus.Checked = focusImage;
         pdf.Enabled = pdfAvailable;
         if (!pdfAvailable) pdf.Text += "（Microsoft Edgeが見つかりません）";
-        var table = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 6, Padding = new Padding(10) };
+        var table = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 5, Padding = new Padding(10) };
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 100));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        for (int i = 0; i < 5; i++) table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        for (int i = 0; i < 4; i++) table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         table.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         table.Controls.Add(Caption("題名"), 0, 0); table.Controls.Add(title, 1, 0);
         var folderRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoSize = true, Margin = Padding.Empty };
@@ -54,8 +59,9 @@ public sealed class StepExportForm : BrandedForm
         formats.Controls.AddRange([markdown, html, word, pdf]);
         table.Controls.Add(Caption("形式"), 0, 2); table.Controls.Add(formats, 1, 2);
         table.Controls.Add(Caption("画像"), 0, 3); table.Controls.Add(focus, 1, 3);
-        var note = new Label { Text = "保存先に「動画名_手順書_日時」のフォルダーを新しく作ります。画像にはマスクと注釈がかかります。", AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 8, 0, 0) };
-        table.Controls.Add(note, 0, 4); table.SetColumnSpan(note, 2);
+        folder.AccessibleDescription = "保存先に「動画名_手順書_日時」のフォルダーを新しく作ります。";
+        sample.Controls.AddRange([previewStatus, preview]);
+        table.Controls.Add(sample, 0, 4); table.SetColumnSpan(sample, 2);
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft, Height = 44, Padding = new Padding(6) };
         var cancel = new Button { Text = "キャンセル", DialogResult = DialogResult.Cancel, Size = new Size(100, 30) };
         var accept = new Button { Text = "書き出し", Size = new Size(100, 30) };
@@ -67,6 +73,63 @@ public sealed class StepExportForm : BrandedForm
     }
 
     private static Label Caption(string text) => new() { Text = text, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 6, 6, 6) };
+
+    internal void ConfigurePreview(int number, Func<CancellationToken, Task<Bitmap>> read, Func<Bitmap, bool, Bitmap> compose)
+    {
+        ClientSize = new Size(560, 520);
+        sample.Text = $"手順 {number}";
+        sample.Visible = true;
+        focus.CheckedChanged += (_, _) => UpdatePreview(compose);
+        Shown += async (_, _) =>
+        {
+            if (IsDisposed) return;
+            var token = lifetime.Token;
+            try
+            {
+                var frame = await read(token);
+                if (token.IsCancellationRequested) { frame.Dispose(); return; }
+                source = frame;
+                UpdatePreview(compose);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception ex) when (ex is IOException or TimeoutException or InvalidOperationException or Win32Exception or ArgumentException)
+            {
+                if (!token.IsCancellationRequested) previewStatus.Text = "画像を取得できませんでした。";
+            }
+        };
+    }
+
+    private void UpdatePreview(Func<Bitmap, bool, Bitmap> compose)
+    {
+        if (source is null) return;
+        var previous = preview.Image;
+        preview.Image = null;
+        previous?.Dispose();
+        try
+        {
+            preview.Image = compose(source, FocusImage);
+            previewStatus.Visible = false;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.Runtime.InteropServices.ExternalException)
+        {
+            previewStatus.Text = "画像を表示できませんでした。";
+            previewStatus.Visible = true;
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && !lifetime.IsCancellationRequested)
+        {
+            lifetime.Cancel();
+            lifetime.Dispose();
+            preview.Image?.Dispose();
+            preview.Image = null;
+            source?.Dispose();
+            source = null;
+        }
+        base.Dispose(disposing);
+    }
 
     private void Accept()
     {

@@ -447,11 +447,21 @@ public sealed partial class StepEditorForm : BrandedForm
         return dialog.ShowDialog(this) == DialogResult.OK ? text.Text.Trim() : null;
     }
 
+    private StepExportForm CreateExportForm(bool pdfAvailable)
+    {
+        var dialog = new StepExportForm(Path.GetFileNameWithoutExtension(info.Path) + " の手順", Path.GetDirectoryName(info.Path) ?? "", settings.Steps.FocusImage, pdfAvailable);
+        var step = Single() is { Enabled: true } selected ? selected : Document.Steps.First(s => s.Enabled);
+        int number = NumberOf(step);
+        dialog.ConfigurePreview(number, token => media.ReadFrameAsync(info, step.FrameTime, token),
+            (frame, focus) => StepDetector.ComposeStep(frame, events, step, number, Document.Crop, settings, masks, focus));
+        return dialog;
+    }
+
     private void ExportDocument()
     {
         if (!Document.Steps.Any(s => s.Enabled)) { Status("手順書に含める手順がありません。"); return; }
         string title, folder; StepDocumentFormat formats;
-        using (var dialog = new StepExportForm(Path.GetFileNameWithoutExtension(info.Path) + " の手順", Path.GetDirectoryName(info.Path) ?? "", settings.Steps.FocusImage, EdgePdf.FindEdge() is not null))
+        using (var dialog = CreateExportForm(EdgePdf.FindEdge() is not null))
         {
             if (dialog.ShowDialog(this) != DialogResult.OK) return;
             title = dialog.TitleText; folder = dialog.Folder; formats = dialog.Formats;
