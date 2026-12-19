@@ -44,6 +44,22 @@ public sealed class TranscriptionClient(HttpClient http)
         var models = await RequestAsync(origin, "/v1/models", token, null, ct);
         if (!models.TryGetProperty("data", out var entries) || entries.ValueKind != JsonValueKind.Array)
             throw new IOException("TranscriptionServerのモデル一覧の形式が不正です。");
+        string selected = SelectModel(entries, model);
+
+        await using var audio = await extractAudio(ct);
+        using var form = new MultipartFormDataContent();
+        var file = new StreamContent(audio);
+        file.Headers.ContentType = new MediaTypeHeaderValue("audio/wav");
+        form.Add(file, "file", "audio.wav");
+        form.Add(new StringContent(selected), "model");
+        form.Add(new StringContent("verbose_json"), "response_format");
+        form.Add(new StringContent("segment"), "timestamp_granularities[]");
+        var result = await RequestAsync(origin, "/v1/audio/transcriptions", token, form, ct);
+        return ReadSegments(result);
+    }
+
+    private static string SelectModel(JsonElement entries, string model)
+    {
         var available = entries.EnumerateArray().Where(entry =>
             Text(entry, "id") is string id && id.Split('/') is [ { Length: > 0 }, { Length: > 0 } ] &&
             entry.TryGetProperty("x_meeting", out var detail) && detail.ValueKind == JsonValueKind.Object &&
@@ -56,16 +72,11 @@ public sealed class TranscriptionClient(HttpClient http)
             : available.Select(entry => Text(entry, "id")).FirstOrDefault(id => id == model);
         if (selected is null)
             throw new IOException("時刻付き認識に対応するローカルモデルを選べません。サーバーのモデル準備とengine/modelの指定を確認してください。");
+        return selected;
+    }
 
-        await using var audio = await extractAudio(ct);
-        using var form = new MultipartFormDataContent();
-        var file = new StreamContent(audio);
-        file.Headers.ContentType = new MediaTypeHeaderValue("audio/wav");
-        form.Add(file, "file", "audio.wav");
-        form.Add(new StringContent(selected), "model");
-        form.Add(new StringContent("verbose_json"), "response_format");
-        form.Add(new StringContent("segment"), "timestamp_granularities[]");
-        var result = await RequestAsync(origin, "/v1/audio/transcriptions", token, form, ct);
+    private static IReadOnlyList<(double Start, double End, string Text)> ReadSegments(JsonElement result)
+    {
         if (!result.TryGetProperty("segments", out var segments) || segments.ValueKind != JsonValueKind.Array)
             throw new IOException("TranscriptionServerが時刻付きの字幕を返しませんでした。");
         var cues = new List<(double Start, double End, string Text)>();

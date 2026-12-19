@@ -23,6 +23,18 @@ internal static class CliExportTests
             RunProcess(dotnet, [assembly, "--export", format, "--video", video, "--ffmpeg", ffmpeg,
                 "--crop", crop, "--output", path, ..times]);
 
+        foreach (var (arguments, error) in new (string[], string)[]
+        {
+            (["--export", "png", "--at", "0", "--at", "1"], "無効または重複した引数: --at"),
+            (["--transcribe", "--video", " ", "--output", png], "--transcribe --video"),
+            (["--video-manual", "--click-effects", "--click-effects"], "引数が重複しています: --click-effects"),
+            (["--video-manual", "--video", video, "--output", output, "--model", "test/test"], "--video-manual --video")
+        })
+        {
+            var failure = await RunProcess(dotnet, [assembly, ..arguments]);
+            Check(failure.Code == 1 && failure.Error.Contains(error), "CLI引数エラー: " + error);
+        }
+
         var still = await Export("png", png, "8,10,48,32", "--at", "1.25");
         CheckResult(still, png, 1);
         using (var image = new Bitmap(png))

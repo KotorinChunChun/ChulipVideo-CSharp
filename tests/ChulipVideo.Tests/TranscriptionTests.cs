@@ -64,6 +64,12 @@ internal static class TranscriptionTests
                 default: throw new InvalidOperationException("想定外のAPIです。");
             }
         }));
+        // 指定IDは完全一致。別の利用可能なモデルへ切り替えて音声を送らない。
+        bool missingModelExtracted = false;
+        await Reject(() => new TranscriptionClient(http).RecognizeAsync(origin, "haas/missing",
+            _ => { missingModelExtracted = true; return Task.FromResult<Stream>(new MemoryStream()); }, ct), "選べません");
+        Check(!missingModelExtracted, "未登録モデルでは音声を抽出しない");
+
         var service = new SubtitleTranscription(new(http), media);
         Check(await service.WriteAsync(video, output, origin, "", ct) == 1, "字幕件数");
         string result = await File.ReadAllTextAsync(output, ct);

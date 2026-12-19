@@ -34,27 +34,21 @@ internal static class VideoManualCommand
                 double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) && double.IsFinite(value)
                     ? value : throw new ArgumentException("秒数が無効です: " + key);
 
-            using var cancel = new CancellationTokenSource();
-            ConsoleCancelEventHandler handler = (_, e) => { e.Cancel = true; cancel.Cancel(); };
-            Console.CancelKeyPress += handler;
-            try
-            {
-                var media = new FfmpegService(options.GetValueOrDefault("--ffmpeg") ?? FfmpegService.FindExecutable() ??
-                    throw new IOException("FFmpegを指定してください。"));
-                var info = media.ProbeAsync(video, cancel.Token).GetAwaiter().GetResult();
-                var settings = new AppSettings();
-                var log = EventLog.Load(Path.ChangeExtension(info.Path, ".tsv"));
-                var speech = options.ContainsKey("--transcribe") ? VideoManual.Recognizer(media, info.Path,
-                    TranscriptionClient.ParseOrigin(options.GetValueOrDefault("--server", TranscriptionClient.DefaultUrl)),
-                    options.GetValueOrDefault("--model", "")) : null;
-                int count = VideoManual.WriteAsync(media, info, log, output, CropRect.Full(info), settings, [],
-                    new(Value("--start", 0), Value("--end", info.Duration), Value("--before", settings.Steps.PreSeconds),
-                        Value("--after", settings.Steps.PostSeconds), options.ContainsKey("--click-effects"), options.ContainsKey("--key-captions")),
-                    speech, null, cancel.Token).GetAwaiter().GetResult();
-                Console.WriteLine($"動画マニュアルを保存しました: {count} 手順");
-                return 0;
-            }
-            finally { Console.CancelKeyPress -= handler; }
+            using var cancel = new ConsoleCancellation();
+            var media = new FfmpegService(options.GetValueOrDefault("--ffmpeg") ?? FfmpegService.FindExecutable() ??
+                throw new IOException("FFmpegを指定してください。"));
+            var info = media.ProbeAsync(video, cancel.Token).GetAwaiter().GetResult();
+            var settings = new AppSettings();
+            var log = EventLog.Load(Path.ChangeExtension(info.Path, ".tsv"));
+            var speech = options.ContainsKey("--transcribe") ? VideoManual.Recognizer(media, info.Path,
+                TranscriptionClient.ParseOrigin(options.GetValueOrDefault("--server", TranscriptionClient.DefaultUrl)),
+                options.GetValueOrDefault("--model", "")) : null;
+            int count = VideoManual.WriteAsync(media, info, log, output, CropRect.Full(info), settings, [],
+                new(Value("--start", 0), Value("--end", info.Duration), Value("--before", settings.Steps.PreSeconds),
+                    Value("--after", settings.Steps.PostSeconds), options.ContainsKey("--click-effects"), options.ContainsKey("--key-captions")),
+                speech, null, cancel.Token).GetAwaiter().GetResult();
+            Console.WriteLine($"動画マニュアルを保存しました: {count} 手順");
+            return 0;
         }
         catch (OperationCanceledException) { Console.Error.WriteLine("中断したか応答が時間切れになりました。"); }
         catch (Exception ex) { Console.Error.WriteLine(ex.Message); }

@@ -19,11 +19,8 @@ internal static class ExportCommand
         if (args is ["--help"]) { Console.WriteLine(Usage); return 0; }
         try
         {
-            using var cancellation = new CancellationTokenSource();
-            ConsoleCancelEventHandler cancel = (_, e) => { e.Cancel = true; cancellation.Cancel(); };
-            Console.CancelKeyPress += cancel;
-            try { RunAsync(args, cancellation.Token).GetAwaiter().GetResult(); }
-            finally { Console.CancelKeyPress -= cancel; }
+            using var cancellation = new ConsoleCancellation();
+            RunAsync(args, cancellation.Token).GetAwaiter().GetResult();
             return 0;
         }
         catch (OperationCanceledException) { Console.Error.WriteLine("出力を中断しました。"); return 1; }
