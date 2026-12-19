@@ -32,13 +32,16 @@ public static class StepDetector
         foreach (var action in actions)
         {
             if (action.Kind == InputActionKind.Wheel && !settings.IncludeWheel) continue;
-            double frame = action.Kind == InputActionKind.Text
+            double before = Before(action.Time, settings.PreSeconds, profile, media);
+            double after = action.Kind == InputActionKind.Text
                 ? After(action.EndTime + TextSettle, action.EndTime + settings.PostSeconds, profile, media)
-                : Before(action.Time, settings.PreSeconds, profile, media);
+                : After(action.EndTime + settings.PostSeconds, action.EndTime + settings.PostSeconds, profile, media);
+            double frame = action.Kind == InputActionKind.Text ? after : before;
             var step = new StepItem
             {
                 Kind = action.Kind.ToString(), Time = action.Time, FrameTime = frame,
-                AfterFrameTime = settings.SaveAfter && action.Kind != InputActionKind.Text ? After(action.EndTime + settings.PostSeconds, action.EndTime + settings.PostSeconds, profile, media) : null,
+                AfterFrameTime = settings.SaveAfter && action.Kind != InputActionKind.Text ? after : null,
+                FrameChoices = new(before, after, frame),
                 X = action.Point.X, Y = action.Point.Y, EndX = action.EndPoint?.X, EndY = action.EndPoint?.Y,
                 Label = action.Label, Description = Describe(action), DescriptionSource = "Template"
             };
@@ -46,6 +49,12 @@ public static class StepDetector
             yield return step;
         }
     }
+
+    internal static StepFrameChoices Choices(StepItem step, MediaInfo media, StepSettings settings) =>
+        step.FrameChoices ??= new(
+            step.FrameTime < step.Time ? step.FrameTime : Before(step.Time, settings.PreSeconds, null, media),
+            step.AfterFrameTime ?? (step.FrameTime > step.Time ? step.FrameTime : media.FrameTime(Math.Min(media.LastFrameTime, step.Time + settings.PostSeconds))),
+            step.FrameTime);
 
     public const int BoxWidth = 120, BoxHeight = 40, BadgeGap = 22, BadgeMargin = 16;
 

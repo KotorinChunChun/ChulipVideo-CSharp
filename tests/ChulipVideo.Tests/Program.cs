@@ -1,4 +1,12 @@
 using ChulipVideo.Core;
+if (args is ["--steps", var ffmpeg, var output])
+{
+    ChulipVideo.Tests.StepTests.Run(Path.Combine(output, "steps"));
+    ChulipVideo.Tests.DocumentTests.Run(Path.Combine(output, "documents"));
+    await ChulipVideo.Tests.StepTests.RunMediaAsync(ffmpeg, output);
+    await ChulipVideo.Tests.DocumentTests.RunMediaAsync(ffmpeg, output);
+    return;
+}
 if (args is ["--release-version", var expected, var directory])
 {
     await ChulipVideo.Tests.ReleaseVersionTests.RunAsync(expected, directory);

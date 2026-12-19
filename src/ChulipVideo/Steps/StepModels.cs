@@ -14,6 +14,8 @@ public sealed record StepItem
     /// <summary>手順書に使う画像の時刻。</summary>
     public double FrameTime { get; set; }
     public double? AfterFrameTime { get; set; }
+    // エディター内で比較する候補。保存する選択結果は従来の FrameTime のまま。
+    internal StepFrameChoices? FrameChoices { get; set; }
     public int X { get; set; }
     public int Y { get; set; }
     public int? EndX { get; set; }
@@ -26,6 +28,8 @@ public sealed record StepItem
     public bool Enabled { get; set; } = true;
     public List<Annotation> Annotations { get; set; } = [];
 }
+
+internal sealed record StepFrameChoices(double Before, double After, double Adjusted);
 
 public sealed record StepDocument
 {

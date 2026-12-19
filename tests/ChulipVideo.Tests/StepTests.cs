@@ -134,8 +134,34 @@ internal static class StepTests
         Check(document.Steps[1].Description == "書き換えた説明" && document.Steps[1].DescriptionSource == "Manual", "説明文の編集");
         Invoke(form, "ShiftFrame", .1);
         Check(Near(document.Steps[1].FrameTime, 1.1), "画像の時刻を0.1秒後へ");
+        var buttons = Field<FlowLayoutPanel>(form, "choices");
+        void Choose(string text) => typeof(Button).GetMethod("OnClick", Hidden)!.Invoke(
+            buttons.Controls.OfType<Button>().Single(b => b.Text == text), [EventArgs.Empty]);
+        Choose("操作後");
+        Check(Near(document.Steps[1].FrameTime, 1.5), "操作後が未保存なら設定秒数から補う");
+        Choose("操作前");
+        Check(Near(document.Steps[1].FrameTime, .8), "操作前の候補は調整後も固定");
+        Select(list, 0, 1);
+        Check(!buttons.Enabled, "複数選択中は画像切替不可");
+        Select(list, 0);
+        document.Steps[0].AfterFrameTime = 2.2;
+        Choose("操作後");
+        Check(Near(document.Steps[0].FrameTime, 2.2), "保存済みの操作後を優先");
+        Choose("操作前");
+        Check(document.Steps[0].FrameTime == 0, "動画の先頭で止まる");
+        Select(list, 1);
+        Choose("調整に戻す");
+        Check(Near(document.Steps[1].FrameTime, 1.1), "手順ごとに手動調整を復元");
+        Choose("操作後");
         Check(form.Dirty && form.Text.Contains('*'), "未保存の表示");
         Check((bool)Invoke(form, "Save")! && !form.Dirty && File.Exists(StepStore.PathFor(media.Path)), "エディターから保存");
+        Choose("操作後");
+        var saved = StepStore.Load(media, out _)!.Steps[1];
+        Check(!form.Dirty && Near(saved.FrameTime, 1.5) && saved.Time == 1 && saved.Description == "書き換えた説明", "再選択は変更なし。画像の選択だけ保存");
+        document.Steps[2].Time = 9.9;
+        Select(list, 2);
+        Choose("操作後");
+        Check(Near(document.Steps[2].FrameTime, media.LastFrameTime), "動画の末尾で止まる");
         form.Dispose();
     }
 
@@ -169,6 +195,12 @@ internal static class StepTests
         Check(Near(document.Steps[1].FrameTime, 1.9) && document.Steps[1].Description == "Ctrl + S を押します。", "ショートカットの画像（範囲内で最も遅い落ち着いたフレーム）と説明");
         using (Bitmap image = await StepDetector.RenderImageAsync(service, info, events, CropRect.Full(info), settings, document.Steps[0].FrameTime))
             Check(image.GetPixel(15, 25).ToArgb() == Color.White.ToArgb() && image.GetPixel(75, 25).ToArgb() != Color.White.ToArgb(), "選んだ時刻の画面を画像にする");
+        var click = document.Steps[0];
+        var candidates = typeof(StepItem).GetProperty("FrameChoices", Hidden)!.GetValue(click)!;
+        click.FrameTime = (double)candidates.GetType().GetProperty("After")!.GetValue(candidates)!;
+        Check(click.FrameTime >= 1.7, "検出済みの操作終了後の候補");
+        using (Bitmap image = await StepDetector.RenderStepAsync(service, info, events, click, 1, document.Crop, settings, []))
+            Check(image.GetPixel(75, 25).ToArgb() == Color.White.ToArgb(), "操作後の画面で手順画像を生成");
         Directory.Delete(directory, true);
         Console.WriteLine("PASS 手順抽出: 実動画で操作直前の落ち着いた画面を選択・説明文・画像化");
     }

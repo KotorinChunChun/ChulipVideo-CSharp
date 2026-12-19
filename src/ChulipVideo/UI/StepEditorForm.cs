@@ -25,6 +25,7 @@ public sealed partial class StepEditorForm : BrandedForm
     private readonly Label status = new() { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Text = "準備完了" };
     private readonly Button cancel = new() { Text = "中断", AutoSize = true, Enabled = false };
     private readonly List<Control> editors = [];
+    private readonly FlowLayoutPanel choices = new() { Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty, Enabled = false };
     private readonly Dictionary<double, Bitmap> cache = [];
     private readonly CancellationTokenSource lifetime = new();
     private CancellationTokenSource? operation;
@@ -89,8 +90,9 @@ public sealed partial class StepEditorForm : BrandedForm
         var split = new SplitContainer { Dock = DockStyle.Fill, SplitterDistance = 380, FixedPanel = FixedPanel.Panel1 };
         list.Columns.Add("番号", 48); list.Columns.Add("時刻", 96); list.Columns.Add("操作", 120); list.Columns.Add("説明", 400);
         split.Panel1.Controls.Add(list);
-        var right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Margin = Padding.Empty };
+        var right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 7, Margin = Padding.Empty };
         right.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        right.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
         right.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
         right.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
         right.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
@@ -103,10 +105,16 @@ public sealed partial class StepEditorForm : BrandedForm
             Tool("−0.1秒", () => ShiftFrame(-.1), "画像を0.1秒前へ"), Tool("◀ 1フレーム", () => ShiftFrame(-1 / info.Fps), "画像を1フレーム前へ"),
             Tool("1フレーム ▶", () => ShiftFrame(1 / info.Fps), "画像を1フレーム後へ"), Tool("+0.1秒", () => ShiftFrame(.1), "画像を0.1秒後へ")
         ]);
-        right.Controls.Add(frames, 0, 2);
-        right.Controls.Add(detail, 0, 3);
-        right.Controls.Add(description, 0, 4);
-        right.Controls.Add(enabled, 0, 5);
+        choices.Controls.AddRange([
+            Tool("操作前", () => ChooseFrame(c => c.Before), "操作前の画像を使う"),
+            Tool("操作後", () => ChooseFrame(c => c.After), "操作後の画像を使う"),
+            Tool("調整に戻す", () => ChooseFrame(c => c.Adjusted), "最後に手動で調整した画像、または最初の画像に戻す")
+        ]);
+        right.Controls.Add(choices, 0, 2);
+        right.Controls.Add(frames, 0, 3);
+        right.Controls.Add(detail, 0, 4);
+        right.Controls.Add(description, 0, 5);
+        right.Controls.Add(enabled, 0, 6);
         editors.AddRange([frames, description, enabled]);
         split.Panel2.Controls.Add(right);
         root.Controls.Add(split, 0, 1);
@@ -189,6 +197,7 @@ public sealed partial class StepEditorForm : BrandedForm
     {
         foreach (var control in editors) control.Enabled = !value;
         list.Enabled = !value;
+        choices.Enabled = !value && Single() is not null;
         cancel.Enabled = value;
     }
 
@@ -226,6 +235,7 @@ public sealed partial class StepEditorForm : BrandedForm
         try
         {
             var step = Single();
+            choices.Enabled = step is not null && !busy;
             description.Enabled = step is not null && !busy;
             description.Text = step?.Description ?? "";
             enabled.Checked = list.SelectedIndices.Count > 0 && list.SelectedIndices.Cast<int>().All(i => Document.Steps[i].Enabled);
@@ -263,11 +273,22 @@ public sealed partial class StepEditorForm : BrandedForm
         }
     }
 
+    private void ChooseFrame(Func<StepFrameChoices, double> choose)
+    {
+        if (busy || Single() is not StepItem step) return;
+        double time = choose(StepDetector.Choices(step, info, settings.Steps));
+        if (time == step.FrameTime) return;
+        step.FrameTime = time;
+        MarkDirty(); ShowSelected();
+    }
+
     private void ShiftFrame(double seconds)
     {
-        if (Single() is not StepItem step) return;
-        step.FrameTime = info.FrameTime(Math.Clamp(step.FrameTime + seconds, 0, info.LastFrameTime));
-        MarkDirty(); ShowSelected();
+        if (busy || Single() is not StepItem step) return;
+        double time = info.FrameTime(Math.Clamp(step.FrameTime + seconds, 0, info.LastFrameTime));
+        if (time == step.FrameTime) return;
+        step.FrameChoices = StepDetector.Choices(step, info, settings.Steps) with { Adjusted = time };
+        ChooseFrame(c => c.Adjusted);
     }
 
     private void AddAtCurrent()
