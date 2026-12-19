@@ -61,7 +61,7 @@ public sealed partial class MainForm
         if (current is null || media is null || exporting || loading) return;
         var targets = clips.Where(c => c.Enabled).Select(c => c with { }).ToArray();
         if (targets.Length == 0) { Status("有効な区間がありません。"); return; }
-        var snapshot = SettingsSnapshot();
+        var snapshot = settings.Snapshot();
         var token = BeginOperation();
         exportTask = BatchAsync(targets, batch, current, media, events, canvas.Crop, snapshot, MaskSnapshot(), token);
     }

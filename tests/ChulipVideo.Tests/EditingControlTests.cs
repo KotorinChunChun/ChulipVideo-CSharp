@@ -146,10 +146,14 @@ public static class EditingControlTests
         Equal("#345678", form.Settings.CropColor, "既存枠色を維持");
         form.Settings.CanvasColor = "#FFFFFF";
         form.Settings.Overlay.PointerColor = "#ABCDEF";
+        form.Settings.Recognition.Keywords.Add("テスト用の語句");
+        form.Settings.Stability.ChannelThreshold = 177;
         form.Settings.Presets.Clear();
         form.DialogResult = DialogResult.Cancel;
         Equal("#123456", original.CanvasColor, "キャンセルで元の色を変更しない");
         True(original.Overlay.PointerColor != "#ABCDEF", "入力表示設定を独立して編集");
+        True(original.Recognition.Keywords.Count == 0, "文字認識キーワードを独立して編集");
+        True(original.Stability.ChannelThreshold != 177, "静止判定を独立して編集");
         True(original.Presets.Count > 0, "プリセット一覧を独立して編集");
     }
 

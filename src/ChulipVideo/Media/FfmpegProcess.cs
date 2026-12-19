@@ -59,9 +59,11 @@ internal sealed class FfmpegProcess : IAsyncDisposable
         { throw new TimeoutException("動画処理が 30 秒以内に応答しませんでした。", ex); }
     }
 
-    public void Kill()
+    public void Kill() => KillIfRunning(_process);
+
+    internal static void KillIfRunning(Process process)
     {
-        try { if (!_process.HasExited) _process.Kill(entireProcessTree: true); }
+        try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
         catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or ObjectDisposedException) { }
     }
 

@@ -217,6 +217,20 @@ public sealed record AppSettings
     public string CropColor { get; set; } = "#FF8C00";
     public OverlayOptions Overlay { get; set; } = new();
     public List<ResolutionPreset> Presets { get; set; } = [new("VGA",640,480),new("SVGA",800,600),new("HD",1280,720),new("FHD",1920,1080),new("正方形",1080,1080),new("縦型",1080,1920),new("アイコン",32,32)];
+
+    // 設定画面での編集と出力中の処理に、互いに独立した状態を渡す。
+    internal AppSettings Snapshot() => this with
+    {
+        Overlay = Overlay with { },
+        Stability = Stability with { },
+        Steps = Steps with { },
+        Zoom = Zoom with { },
+        Idle = Idle with { },
+        Recognition = Recognition with { Keywords = [.. Recognition.Keywords] },
+        Ai = Ai with { },
+        Narration = Narration with { },
+        Presets = Presets.Select(preset => preset with { }).ToList()
+    };
 }
 
 public enum ExportKind { PngSequence, Mp4, Gif }

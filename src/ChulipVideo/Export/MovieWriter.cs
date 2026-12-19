@@ -27,7 +27,9 @@ internal sealed class MovieWriter(FfmpegService media)
         int count = 0, source = 0, lastSlot = -1;
         using var encoder = StartProcess(args, true);
         Task<string> errors = encoder.StandardError.ReadToEndAsync();
-        using var registration = ct.Register(() => Kill(encoder));
+        using var registration = ct.Register(() => FfmpegProcess.KillIfRunning(encoder));
+        Exception? failure = null;
+        string detail;
         try
         {
             await using (var reader = media.OpenReader(request.Media, request.Start, request.End))
@@ -62,17 +64,18 @@ internal sealed class MovieWriter(FfmpegService media)
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Kill(encoder);
-            await encoder.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
-            ct.ThrowIfCancellationRequested();
-            string detail = await errors.ConfigureAwait(false);
-            throw new IOException("動画の書き出しに失敗しました。\n" + detail, ex);
+            failure = ex;
         }
         finally
         {
-            Kill(encoder);
+            FfmpegProcess.KillIfRunning(encoder);
             await encoder.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
-            await errors.ConfigureAwait(false);
+            detail = await errors.ConfigureAwait(false);
+        }
+        if (failure is not null)
+        {
+            ct.ThrowIfCancellationRequested();
+            throw new IOException("動画の書き出しに失敗しました。\n" + detail, failure);
         }
         if (gif)
         {
@@ -99,7 +102,7 @@ internal sealed class MovieWriter(FfmpegService media)
         ct.ThrowIfCancellationRequested();
         using var process = StartProcess(arguments, false);
         Task<string> errors = process.StandardError.ReadToEndAsync();
-        using var registration = ct.Register(() => Kill(process));
+        using var registration = ct.Register(() => FfmpegProcess.KillIfRunning(process));
         try
         {
             await process.WaitForExitAsync(ct).ConfigureAwait(false);
@@ -108,16 +111,9 @@ internal sealed class MovieWriter(FfmpegService media)
         }
         finally
         {
-            Kill(process);
+            FfmpegProcess.KillIfRunning(process);
             await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
             await errors.ConfigureAwait(false);
         }
-    }
-
-    private static void Kill(Process process)
-    {
-        try { if (!process.HasExited) process.Kill(true); }
-        catch (InvalidOperationException) { }
-        catch (System.ComponentModel.Win32Exception) { }
     }
 }
