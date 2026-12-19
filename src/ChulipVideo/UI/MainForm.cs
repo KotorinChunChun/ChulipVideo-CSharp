@@ -141,7 +141,7 @@ public sealed partial class MainForm : BrandedForm
                 Bitmap frame;
                 try{frame=await reader.ReadAsync(time,token);}catch(OperationCanceledException){if(reader!=preview)continue;throw;}
                 if(closing||reader!=preview||version!=seekVersion){frame.Dispose();if(closing)break;continue;}
-                rawPreview?.Dispose();rawPreview=frame;previewTime=FrameTime(time,current);Redraw();
+                rawPreview?.Dispose();rawPreview=frame;previewTime=current.FrameTime(time);Redraw();
                 if(version==seekVersion)break;
             }
         }
@@ -263,48 +263,6 @@ public sealed partial class MainForm : BrandedForm
         StopPlaying();
         using var form=new StepEditorForm(media,current,events,settings,rangeStart,rangeEnd,canvas.Crop,currentTime,MaskSnapshot());
         form.ShowDialog(this);
-    }
-    private async Task<Bitmap> CurrentImageAsync()
-    {
-        if(current is null||media is null)throw new InvalidOperationException("先に動画を選択してください。");StopPlaying();
-        var source=current;
-        // 読込を待つ間の編集が混ざらないよう、合成の指定は先に確定する。
-        var context=OutputContext(canvas.Crop,currentTime) with{Options=settings.Overlay with{}};
-        return await new ExportService(media).RenderStillAsync(source,context,lifetime.Token);
-    }
-    private static double FrameTime(double time,MediaInfo info)=>info.FrameTime(time);
-    private async Task CopyAsync(){using var image=await CurrentImageAsync();Clipboard.SetImage(image);Status($"{image.Width}×{image.Height} の画像をコピーしました。");}
-    private async Task SaveImageAsync()
-    {
-        if(current is null)return;StopPlaying();
-        using var dialog=SaveDialog("PNG画像|*.png",$"{Path.GetFileNameWithoutExtension(current.Path)}_{currentTime:0.000}.png",Path.GetDirectoryName(current.Path));
-        if(dialog.ShowDialog(this)!=DialogResult.OK)return;
-        if(File.Exists(dialog.FileName)){MessageBox.Show(this,"既存ファイルを保護するため、新しい名前を指定してください。",WindowTitle.Create("保存先"));return;}
-        using var image=await CurrentImageAsync();ExportService.SavePng(image,dialog.FileName,settings.PngCompression);Status("画像を保存しました: "+dialog.FileName);
-    }
-    // 既存ファイルは常に保護するため、上書き確認は出さずに選択後に別名を求める。
-    private static SaveFileDialog SaveDialog(string filter,string fileName,string? directory)=>new(){Filter=filter,FileName=fileName,InitialDirectory=directory??"",OverwritePrompt=false};
-    private void BeginExport(ExportKind kind)
-    {
-        if(current is null||media is null||exporting||loading)return;StopPlaying();string outputPath;
-        if(kind==ExportKind.PngSequence){using var dialog=new FolderBrowserDialog{Description="PNG連番を保存する親フォルダー",UseDescriptionForTitle=true};if(dialog.ShowDialog(this)!=DialogResult.OK)return;outputPath=Path.Combine(dialog.SelectedPath,$"{Path.GetFileNameWithoutExtension(current.Path)}_crops_{DateTime.Now:yyyyMMdd_HHmmss_fff}");}
-        else{var ext=kind==ExportKind.Mp4?"mp4":"gif";using var dialog=SaveDialog($"{ext.ToUpperInvariant()}|*.{ext}",$"{Path.GetFileNameWithoutExtension(current.Path)}_clip_{DateTime.Now:HHmmss}.{ext}",null);if(dialog.ShowDialog(this)!=DialogResult.OK)return;if(File.Exists(dialog.FileName)){MessageBox.Show(this,"既存ファイルを保護するため、新しい名前を指定してください。",WindowTitle.Create("保存先"));return;}outputPath=dialog.FileName;}
-        var snapshot=System.Text.Json.JsonSerializer.Deserialize<AppSettings>(System.Text.Json.JsonSerializer.Serialize(settings))!;
-        var request=new ExportRequest(current,canvas.Crop,rangeStart,rangeEnd,outputPath,kind,snapshot){Masks=MaskSnapshot(),Narration=NarrationLines(kind)};
-        exportCancel=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);exporting=true;SetBusy(true);cancel.Enabled=true;progress.Value=0;
-        exportTask=ExportAsync(request,media,events,exportCancel.Token);
-    }
-    private async Task ExportAsync(ExportRequest request,FfmpegService service,EventLog log,CancellationToken token)
-    {
-        try
-        {
-            var report=new Progress<ExportProgress>(p=>{if(closing)return;progress.Value=p.Total>0?(int)Math.Clamp(p.Completed*100L/p.Total,0,100):0;Status(p.Message+ $" ({p.Completed}/{p.Total})");});
-            var result=await Task.Run(()=>new ExportService(service).ExportAsync(request,log,report,token),token);
-            progress.Value=100;Status($"保存完了: {result.FrameCount} フレーム / {result.OutputPath}");
-        }
-        catch(OperationCanceledException){Status("書出しを中断しました。");}
-        catch(Exception ex){if(!closing)ShowError(ex);}
-        finally{exporting=false;exportCancel?.Dispose();exportCancel=null;if(!closing){cancel.Enabled=false;SetBusy(false);}}
     }
     private void SetBusy(bool busy){foreach(var c in busyControls)c.Enabled=!busy;speed.Enabled=range.Enabled=loop.Enabled=pingpong.Enabled=!busy;}
     private void ShowHelp()=>MessageBox.Show(this,"動画を選択し、開始・終了とクロップを指定して保存します。\n\nSpace: 再生/停止　←/→: 0.1秒　Ctrl+←/→: 1秒\nHome/End: 区間端　Ctrl+Home/End: 動画端\nI/O: 現在位置を開始/終了に設定（文字・数値入力中を除く）\nM: マーカー追加　, / .: 前後のマーカーへ\nCtrl+C: 画像コピー　Ctrl+S: PNG保存　Ctrl+Z/Y: 戻す/進む\nAlt+矢印: 1px移動　Shift+矢印: 中心固定で伸縮（Ctrl併用10px）\n左ドラッグ: 選択/移動　枠ドラッグ: サイズ変更\nShift: 比率/移動軸を固定　Ctrl: 中心固定　Alt: 10px刻み\nホイール: ズーム　中ドラッグ: パン　中ダブルクリック: リセット\n\n時刻は秒数、mm:ss、hh:mm:ss.fffで入力できます。\nクロップの「比率」はプリセットの絞り込み用です。枠の比率は固定しません。\n動画と同名のTSVがあればマウス・キー操作を表示します。\n動画別設定は上部の「保存」で保存します。Python版.settings.jsonも読み込めます。\nMP4/GIFは音声なし。「動画へ焼込み」は出力欄で変更できます。",WindowTitle.Create("使い方"));

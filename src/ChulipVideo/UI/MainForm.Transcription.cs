@@ -52,13 +52,9 @@ public sealed partial class MainForm
             $"動画全体の先頭の音声トラックを {origin.GetLeftPart(UriPartial.Authority)} に送信して字幕を生成します。送信しますか？",
             WindowTitle.Create("音声の送信"), MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
 
-        exportCancel = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-        exporting = true;
-        SetBusy(true);
-        cancel.Enabled = true;
-        progress.Value = 0;
+        var token = BeginOperation();
         Status("音声字幕を生成中…");
-        exportTask = TranscribeAsync(ffmpeg, source.Path, output, origin, model.Text.Trim(), exportCancel.Token);
+        exportTask = TranscribeAsync(ffmpeg, source.Path, output, origin, model.Text.Trim(), token);
         await exportTask;
     }
 
@@ -73,12 +69,6 @@ public sealed partial class MainForm
         catch (OperationCanceledException) { if (!closing) Status(ct.IsCancellationRequested ? "字幕生成を中断しました。" : "字幕生成の応答待ちが時間切れになりました。"); }
         catch (HttpRequestException) { if (!closing) ShowError(new IOException("TranscriptionServerに接続できません。URLと通信状態を確認してください。")); }
         catch (Exception ex) { if (!closing) ShowError(ex); }
-        finally
-        {
-            exporting = false;
-            exportCancel?.Dispose();
-            exportCancel = null;
-            if (!closing) { cancel.Enabled = false; SetBusy(false); }
-        }
+        finally { EndOperation(); }
     }
 }

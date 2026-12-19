@@ -110,11 +110,16 @@ internal static class StepTests
         Invoke(form, "RefreshList", 0);
         var list = Field<ListView>(form, "list");
         Check(list.Items.Count == 4 && list.Items[0].SubItems[0].Text == "1" && list.Items[3].SubItems[3].Text == "手順3", "一覧の番号と説明");
+        Select(list, 0);
+        Invoke(form, "MoveSelected", -1);
+        Check(document.Steps[0].Description == "手順0" && list.SelectedIndices[0] == 0, "先頭を上へ移動しても変化しない");
+        var firstStep = document.Steps[0];
         Select(list, 1);
         Invoke(form, "MoveSelected", 1);
         Check(document.Steps.Select(s => s.Description).SequenceEqual(["手順0", "手順2", "手順1", "手順3"]) && list.SelectedIndices[0] == 2, "下へ移動");
         Select(list, 0, 1);
         Invoke(form, "MergeSelected");
+        Check(ReferenceEquals(document.Steps[0], firstStep), "結合後も先頭手順の識別子と注釈を保持");
         Check(document.Steps.Count == 3 && document.Steps[0].Description == "手順0\n手順2" && document.Steps[0].DescriptionSource == "Manual", "選択した手順を結合");
         Select(list, 2);
         Invoke(form, "DeleteSelected");

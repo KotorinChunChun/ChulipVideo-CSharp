@@ -242,14 +242,16 @@ public sealed partial class StepEditorForm : BrandedForm
         if (step is null) { preview.SetStep(null, null, 0, crop); return; }
         try
         {
-            if (!cache.TryGetValue(step.FrameTime, out var image))
+            double frameTime = step.FrameTime;
+            if (!cache.TryGetValue(frameTime, out var image))
             {
-                image = await StepDetector.RenderImageAsync(media, info, events, crop, settings, step.FrameTime, masks, lifetime.Token);
-                if (IsDisposed) { image.Dispose(); return; }
+                image = await StepDetector.RenderImageAsync(media, info, events, crop, settings, frameTime, masks, lifetime.Token);
+                // 読み込み中の選択変更や時刻調整で不要になった画像はキャッシュに入れない。
+                if (version != imageVersion || IsDisposed) { image.Dispose(); return; }
                 // 表示中の画像は追い出さない（破棄すると描画中に参照が切れる）。
                 if (cache.Count >= CacheLimit && cache.FirstOrDefault(c => !ReferenceEquals(c.Value, preview.Image)) is { Value: not null } oldest)
                 { cache.Remove(oldest.Key); oldest.Value.Dispose(); }
-                cache[step.FrameTime] = image;
+                cache.Add(frameTime, image);
             }
             if (version != imageVersion || IsDisposed) return;
             preview.SetStep(image, step.Annotations, NumberOf(step), crop);
@@ -270,41 +272,38 @@ public sealed partial class StepEditorForm : BrandedForm
 
     private void AddAtCurrent()
     {
-        double time = info.FrameTime(currentTime);
-        var step = new StepItem { Time = time, FrameTime = time, X = crop.X + crop.Width / 2, Y = crop.Y + crop.Height / 2, DescriptionSource = "Manual" };
-        int index = Document.Steps.FindIndex(s => s.Time > time);
-        if (index < 0) index = Document.Steps.Count;
-        Document.Steps.Insert(index, step);
-        MarkDirty(); RefreshList(index);
+        int index = StepEdits.Insert(Document.Steps, info.FrameTime(currentTime), crop);
+        RefreshAfterEdit(index);
         description.Focus();
     }
 
     private void DeleteSelected()
     {
-        var indices = list.SelectedIndices.Cast<int>().OrderDescending().ToArray();
+        var indices = list.SelectedIndices.Cast<int>().Order().ToArray();
         if (indices.Length == 0) return;
-        foreach (int index in indices) Document.Steps.RemoveAt(index);
-        MarkDirty(); RefreshList(indices[^1]);
+        StepEdits.Remove(Document.Steps, indices);
+        RefreshAfterEdit(indices[0]);
     }
 
     private void MergeSelected()
     {
         var indices = list.SelectedIndices.Cast<int>().Order().ToArray();
         if (indices.Length < 2) { Status("結合する手順を2件以上選んでください。"); return; }
-        var first = Document.Steps[indices[0]];
-        first.Description = string.Join("\n", indices.Select(i => Document.Steps[i].Description).Where(d => d.Length > 0));
-        first.DescriptionSource = "Manual";
-        foreach (int index in indices.Skip(1).OrderDescending()) Document.Steps.RemoveAt(index);
-        MarkDirty(); RefreshList(indices[0]);
+        StepEdits.Merge(Document.Steps, indices);
+        RefreshAfterEdit(indices[0]);
     }
 
     private void MoveSelected(int direction)
     {
         if (list.SelectedIndices.Count != 1) return;
-        int index = list.SelectedIndices[0], target = index + direction;
-        if (target < 0 || target >= Document.Steps.Count) return;
-        (Document.Steps[index], Document.Steps[target]) = (Document.Steps[target], Document.Steps[index]);
-        MarkDirty(); RefreshList(target);
+        int index = list.SelectedIndices[0];
+        if (StepEdits.Move(Document.Steps, index, direction)) RefreshAfterEdit(index + direction);
+    }
+
+    private void RefreshAfterEdit(int index)
+    {
+        MarkDirty();
+        RefreshList(index);
     }
 
     private bool Save()

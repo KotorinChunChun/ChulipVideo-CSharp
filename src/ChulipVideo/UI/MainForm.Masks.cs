@@ -95,8 +95,8 @@ public sealed partial class MainForm
         if (current is null || media is null || exporting || loading) return;
         if (Recognition.OcrService.Unavailable() is string reason) { MessageBox.Show(this, reason, WindowTitle.Create("マスク候補"), MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
         StopPlaying();
-        exportCancel = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token); exporting = true; SetBusy(true); cancel.Enabled = true;
-        exportTask = SuggestMasksAsync(current, media, rangeStart, rangeEnd, [.. settings.Recognition.Keywords], exportCancel.Token);
+        var token = BeginOperation(resetProgress: false);
+        exportTask = SuggestMasksAsync(current, media, rangeStart, rangeEnd, [.. settings.Recognition.Keywords], token);
     }
 
     private async Task SuggestMasksAsync(MediaInfo source, Media.FfmpegService service, double start, double end, string[] keywords, CancellationToken token)
@@ -105,11 +105,7 @@ public sealed partial class MainForm
         try { found = await Recognition.MaskSuggester.SuggestAsync(service, source, start, end, keywords, new Progress<string>(m => { if (!closing) Status(m); }), token); }
         catch (OperationCanceledException) { if (!closing) Status("マスク候補の検出を中断しました。"); }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or TimeoutException or System.Runtime.InteropServices.COMException) { if (!closing) ShowError(ex); }
-        finally
-        {
-            exporting = false; exportCancel?.Dispose(); exportCancel = null;
-            if (!closing) { cancel.Enabled = false; SetBusy(false); }
-        }
+        finally { EndOperation(); }
         if (closing || found is null || current != source) return;
         // 既に同じ位置・時間を覆う有効なマスクがある候補は加えない。
         var added = found.Where(f => !masks.Any(m => m.Enabled && m.Start <= f.Start && m.End >= f.End && m.Rect.Rectangle.Contains(f.Rect.Rectangle))).ToList();
