@@ -36,28 +36,8 @@ internal static class VideoManual
                 crop.Rectangle.Contains(a.Point)).ToArray();
         if (actions.Length == 0) throw new IOException("指定した範囲にクリックがありません。同名の録画TSVを確認してください。");
 
-        var transcript = new List<Speech>();
-        if (speech is not null)
-        {
-            progress?.Report("音声を文字に起こしています…");
-            foreach (var cue in await speech(ct).ConfigureAwait(false))
-            {
-                long from = Ms(Math.Max(options.Start, cue.Start)), to = Ms(Math.Min(options.End, cue.End));
-                if (to > from && !string.IsNullOrWhiteSpace(cue.Text))
-                    transcript.Add(new(from, to, cue.Text.Length > 8000 ? cue.Text[..8000] : cue.Text));
-            }
-            if (transcript.Count == 0) throw new IOException("指定区間に時刻付きの発言がありません。");
-        }
-        transcript.Sort((a, b) => a.startMs.CompareTo(b.startMs));
-        var spoken = new List<string>[actions.Length];
-        for (int i = 0; i < spoken.Length; i++) spoken[i] = [];
-        int stepIndex = 0;
-        foreach (var segment in transcript)
-        {
-            // OperationRecorderと同じく、直前の操作へ寄せる。最初のクリック前の発言は先頭手順。
-            while (stepIndex + 1 < actions.Length && Ms(actions[stepIndex + 1].Time) <= segment.startMs) stepIndex++;
-            spoken[stepIndex].Add(segment.text);
-        }
+        var transcript = await ReadTranscriptAsync(speech, options, progress, ct).ConfigureAwait(false);
+        var spoken = AssignSpeech(actions, transcript);
 
         var render = settings with
         {
@@ -141,6 +121,40 @@ internal static class VideoManual
                 { Masks = masks, DrawOverlay = false }, ct).ConfigureAwait(false);
             ExportService.SavePng(bitmap, Path.Combine(stage, file), settings.PngCompression);
         }
+    }
+
+    private static async Task<List<Speech>> ReadTranscriptAsync(
+        Func<CancellationToken, Task<IReadOnlyList<(double Start, double End, string Text)>>>? speech,
+        VideoManualOptions options, IProgress<string>? progress, CancellationToken ct)
+    {
+        var transcript = new List<Speech>();
+        if (speech is not null)
+        {
+            progress?.Report("音声を文字に起こしています…");
+            foreach (var cue in await speech(ct).ConfigureAwait(false))
+            {
+                long from = Ms(Math.Max(options.Start, cue.Start)), to = Ms(Math.Min(options.End, cue.End));
+                if (to > from && !string.IsNullOrWhiteSpace(cue.Text))
+                    transcript.Add(new(from, to, cue.Text.Length > 8000 ? cue.Text[..8000] : cue.Text));
+            }
+            if (transcript.Count == 0) throw new IOException("指定区間に時刻付きの発言がありません。");
+        }
+        transcript.Sort((a, b) => a.startMs.CompareTo(b.startMs));
+        return transcript;
+    }
+
+    private static List<string>[] AssignSpeech(InputAction[] actions, IReadOnlyList<Speech> transcript)
+    {
+        var spoken = new List<string>[actions.Length];
+        for (int i = 0; i < spoken.Length; i++) spoken[i] = [];
+        int stepIndex = 0;
+        foreach (var segment in transcript)
+        {
+            // OperationRecorderと同じく、直前の操作へ寄せる。最初のクリック前の発言は先頭手順。
+            while (stepIndex + 1 < actions.Length && Ms(actions[stepIndex + 1].Time) <= segment.startMs) stepIndex++;
+            spoken[stepIndex].Add(segment.text);
+        }
+        return spoken;
     }
 
     internal static Func<CancellationToken, Task<IReadOnlyList<(double Start, double End, string Text)>>> Recognizer(

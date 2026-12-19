@@ -40,16 +40,7 @@ public static class StepDocumentWriter
         Directory.CreateDirectory(Path.Combine(stage, ImageFolder));
         try
         {
-            var pages = new List<StepPage>();
-            for (int i = 0; i < steps.Length; i++)
-            {
-                ct.ThrowIfCancellationRequested();
-                progress?.Report($"手順の画像を作成しています… {i + 1} / {steps.Length}");
-                using Bitmap image = await StepDetector.RenderStepAsync(service, media, events, steps[i], i + 1, document.Crop, settings, masks, ct).ConfigureAwait(false);
-                string file = $"{ImageFolder}/step_{i + 1:D3}.png";
-                ExportService.SavePng(image, Path.Combine(stage, file.Replace('/', Path.DirectorySeparatorChar)), settings.PngCompression);
-                pages.Add(new(i + 1, steps[i].Description, file, image.Width, image.Height));
-            }
+            var pages = await RenderPagesAsync(service, media, events, steps, document.Crop, settings, masks, stage, progress, ct).ConfigureAwait(false);
             string title = string.IsNullOrWhiteSpace(options.Title) ? Path.GetFileNameWithoutExtension(media.Path) + " の手順" : options.Title.Trim();
             var files = new List<string>();
             var info = new DocumentInfo(title, Path.GetFileName(media.Path), DateTime.Now);
@@ -71,10 +62,23 @@ public static class StepDocumentWriter
                 if (EdgePdf.FindEdge() is not { } edge) warning = "Microsoft Edgeが見つからないため、PDFは作成していません。HTMLをブラウザーで開いて印刷してください。";
                 else
                 {
-                    try { await EdgePdf.PrintAsync(edge, html!, pdf, Path.Combine(stage, ".edge-profile"), ct).ConfigureAwait(false); files.Add(pdf); }
-                    catch (Exception ex) when (ex is IOException or TimeoutException or System.ComponentModel.Win32Exception) { warning = "PDFを作成できませんでした: " + ex.Message; }
+                    // Edgeの補助処理によるファイルロックを成果物の移動から切り離す。
+                    string? profile = null;
+                    try
+                    {
+                        profile = Directory.CreateTempSubdirectory("chulip-edge-").FullName;
+                        await EdgePdf.PrintAsync(edge, html!, pdf, profile, ct).ConfigureAwait(false);
+                        files.Add(pdf);
+                    }
+                    catch (Exception ex) when (ex is IOException or TimeoutException or System.ComponentModel.Win32Exception)
+                    {
+                        warning = "PDFを作成できませんでした: " + ex.Message;
+                    }
+                    finally
+                    {
+                        if (profile is not null) await CleanProfileAsync(profile).ConfigureAwait(false);
+                    }
                 }
-                TryDelete(Path.Combine(stage, ".edge-profile"));
                 if (!options.Formats.HasFlag(StepDocumentFormat.Html)) File.Delete(html!);
             }
             ct.ThrowIfCancellationRequested();
@@ -82,6 +86,23 @@ public static class StepDocumentWriter
             return new(target, files.Select(f => Path.Combine(target, Path.GetRelativePath(stage, f))).ToArray(), warning);
         }
         finally { TryDelete(stage); }
+    }
+
+    private static async Task<List<StepPage>> RenderPagesAsync(FfmpegService service, MediaInfo media, EventLog events,
+        StepItem[] steps, CropRect crop, AppSettings settings, IReadOnlyList<MaskRegion> masks, string stage,
+        IProgress<string>? progress, CancellationToken ct)
+    {
+        var pages = new List<StepPage>();
+        for (int i = 0; i < steps.Length; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            progress?.Report($"手順の画像を作成しています… {i + 1} / {steps.Length}");
+            using Bitmap image = await StepDetector.RenderStepAsync(service, media, events, steps[i], i + 1, crop, settings, masks, ct).ConfigureAwait(false);
+            string file = $"{ImageFolder}/step_{i + 1:D3}.png";
+            ExportService.SavePng(image, Path.Combine(stage, file.Replace('/', Path.DirectorySeparatorChar)), settings.PngCompression);
+            pages.Add(new(i + 1, steps[i].Description, file, image.Width, image.Height));
+        }
+        return pages;
     }
 
     public sealed record DocumentInfo(string Title, string VideoFile, DateTime Created);
@@ -138,6 +159,18 @@ public static class StepDocumentWriter
         var invalid = Path.GetInvalidFileNameChars();
         string safe = new(name.Select(c => invalid.Contains(c) ? '_' : c).ToArray());
         return safe.Trim().TrimEnd('.');
+    }
+
+    private static async Task CleanProfileAsync(string profile)
+    {
+        // Edge終了直後に解放されるファイルを短時間だけ再試行する。
+        foreach (int delay in new[] { 100, 200, 400, 800, 1600 })
+        {
+            TryDelete(profile);
+            if (!Directory.Exists(profile)) return;
+            await Task.Delay(delay).ConfigureAwait(false);
+        }
+        TryDelete(profile);
     }
 
     private static void TryDelete(string directory)

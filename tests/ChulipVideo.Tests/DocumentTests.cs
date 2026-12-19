@@ -229,11 +229,15 @@ internal static class DocumentTests
         Check(File.Exists(Path.Combine(result.Directory, "手順書.html")), "HTML");
         VerifyDocx(Path.Combine(result.Directory, "手順書.docx"), 2, "左の位置をクリックします。");
         string pdf = Path.Combine(result.Directory, "手順書.pdf");
+        if (result.PdfWarning is not null) Console.WriteLine(result.PdfWarning);
         if (edge && result.PdfWarning is null)
         {
             using var stream = File.OpenRead(pdf);
             var head = new byte[5]; stream.ReadExactly(head);
             Check(System.Text.Encoding.ASCII.GetString(head) == "%PDF-", "Edgeで作ったPDF");
+            stream.Seek(-8, SeekOrigin.End);
+            var tail = new byte[8]; stream.ReadExactly(tail);
+            Check(System.Text.Encoding.ASCII.GetString(tail).Contains("%%EOF"), "PDFを最後まで書き込んでいる");
         }
         else Check(!File.Exists(pdf) && result.PdfWarning is not null, "PDFを作れないときは理由を返す: " + result.PdfWarning);
         Check(Directory.GetDirectories(directory, ".chulip-export-*").Length == 0 && !Directory.Exists(Path.Combine(result.Directory, ".edge-profile")), "作業用フォルダーとEdgeの一時プロファイルを残さない");
@@ -265,7 +269,7 @@ internal static class DocumentTests
             Console.WriteLine("手順書の目視確認用の出力: " + kept);
         }
         Directory.Delete(directory, true);
-        Console.WriteLine($"PASS 手順書出力: 画像のマスク・注釈・番号・Markdown・HTML・docx・{(edge ? "PDF" : "PDFなしの通知")}・注目範囲・中断の後始末");
+        Console.WriteLine($"PASS 手順書出力: 画像のマスク・注釈・番号・Markdown・HTML・docx・{(result.PdfWarning is null ? "PDF" : "PDFなしの通知")}・注目範囲・中断の後始末");
     }
 
     private static void Check(bool condition, string label) { if (!condition) throw new Exception("手順書検証失敗: " + label); }
