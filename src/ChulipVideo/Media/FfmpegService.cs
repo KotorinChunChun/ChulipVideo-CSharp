@@ -103,10 +103,9 @@ public sealed class FfmpegService
     {
         ct.ThrowIfCancellationRequested();
         // Duration 表示は小数2桁なので、末尾1秒だけを読み、整数 PTS と time_base から終端を確定する。
-        // 大きな GOP や壊れた索引で長時間待たないよう、5秒と3000フレームの両方で上限を設ける。
+        // 大きな GOP や壊れた索引で長時間待たないよう、起動後5秒と3000フレームの両方で上限を設ける。
         const int maximumFrames = 3000;
         using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(5));
         try
         {
             await using FfmpegProcess tail = FfmpegProcess.Start(Executable,
@@ -115,6 +114,8 @@ public sealed class FfmpegService
                 "-sseof", "-1", "-copyts", "-start_at_zero", "-i", info.Path, "-map", "0:v:0", "-an", "-sn", "-dn",
                 "-vf", "scale=2:2,showinfo=checksum=0", "-fps_mode", "passthrough", "-frames:v", maximumFrames.ToString(CultureInfo.InvariantCulture), "-f", "null", "NUL"
             ], 2_097_152);
+            // 高負荷時のプロセス生成に費やした時間を、末尾の読み取り時間に含めない。
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
             await tail.WaitForSuccessAsync(timeout.Token).ConfigureAwait(false);
             string errors = tail.Errors;
             Match timeBase = Regex.Match(errors, @"config in time_base:\s*(\d+)/(\d+)", RegexOptions.CultureInvariant);

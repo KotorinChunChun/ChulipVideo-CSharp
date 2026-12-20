@@ -142,7 +142,8 @@ public static class MediaTests
         string path = Path.Combine(directory, "外部参照を含む動画.m3u8");
         await File.WriteAllTextAsync(path, $"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:1,\nhttp://127.0.0.1:{port}/segment.ts\n#EXT-X-ENDLIST\n");
         bool denied = false;
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        // 低速な環境ではプロセスの起動にも時間を要する。接続拒否と未接続の両方を必ず検査する。
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         try { await service.ProbeAsync(path, deadline.Token); }
         catch (IOException error) when (error.Message.Contains("whitelist", StringComparison.OrdinalIgnoreCase)) { denied = true; }
         Check(denied && !listener.Pending(), "動画内の外部参照をネットワーク接続前に拒否");

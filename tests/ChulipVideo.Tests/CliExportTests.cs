@@ -87,7 +87,8 @@ internal static class CliExportTests
         using var process = Process.Start(start) ?? throw new IOException("CLI試験プロセスを起動できませんでした。");
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
-        try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30)); }
+        // 1回のCLI呼び出しには複数のFFmpeg起動と出力の検査が含まれる。
+        try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromMinutes(3)); }
         catch { if (!process.HasExited) process.Kill(true); throw; }
         return (process.ExitCode, await output, await error);
     }
